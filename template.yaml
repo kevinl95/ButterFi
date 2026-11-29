@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >
   ButterFi - Sidewalk-to-Web bridge for students without home internet.
-  Receives text queries over Amazon Sidewalk, scrapes/summarizes web content,
-  and returns chunked responses sized for Sidewalk's constrained payloads.
+  Receives text queries over Amazon Sidewalk, fetches web pages and converts
+  them to plain text, and returns chunked responses sized for Sidewalk's constrained payloads.
 
 Parameters:
   SidewalkDestinationName:

@@ -271,11 +271,10 @@ Full data-practices statement for schools and families: [PRIVACY.md](PRIVACY.md)
 - DynamoDB: ~$1-3/month (on-demand, TTL keeps table small)
 - SQS: ~$0.50/month
 - IoT Core: Free tier covers Sidewalk message routing
-- **Total: ~$5-10/month** (excluding any LLM API costs if you add one later)
+- **Total: ~$5-10/month**
 
 ## Future Enhancements
 
-- [ ] Add LLM endpoint for direct question answering (skip scraping entirely)
 - [ ] ButterFi-native content format for teacher-created pages
 - [ ] Static site generator for ButterFi-optimized content
 - [ ] Content caching layer (popular queries served from cache, no re-scrape)
