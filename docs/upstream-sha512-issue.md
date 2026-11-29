@@ -77,3 +77,10 @@ imply PSA_WANT_ALG_SHA_512 if PSA_WANT_ALG_PURE_EDDSA
 CONFIG_PSA_WANT_ALG_SHA_512=y
 ```
 in the app's `prj.conf` restores the Ed25519 import and lets the device register.
+
+Separately, on a board importing its mfg keys for the first time, the stock
+`CONFIG_MBEDTLS_HEAP_SIZE=512` is too small for the Ed25519 import even with
+SHA-512 present: `psa_import_key failed! (err -141 id 1)`, then PSA -135 in
+`sid_pal_crypto_ecc_dsa` during registration. `CONFIG_MBEDTLS_HEAP_SIZE=1024`
+fixes it (nRF52840, dynamic key slots). A board that has already imported its
+keys doesn't hit this, because the import runs only once, which makes it easy to miss.

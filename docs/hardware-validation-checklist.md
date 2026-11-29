@@ -17,8 +17,11 @@ passes.
 > - **Sidewalk registration** was solved 2026-08-10. The mfg Ed25519 identity
 >   key import needs SHA-512, which sdk-sidewalk only enables for nRF54L, so on
 >   nRF52840 the import failed (PSA -134) and the FFN challenge was never signed.
->   The fix is one line, `CONFIG_PSA_WANT_ALG_SHA_512=y`, bisected on hardware as
->   the sole fix. Upstream report draft: [upstream-sha512-issue.md](./upstream-sha512-issue.md).
+>   The fix is `CONFIG_PSA_WANT_ALG_SHA_512=y`. The 2026-08-12 bisect called it
+>   the sole fix, but that ran on a board whose keys were already imported. A
+>   fresh board (first XIAO Plus, 2026-11-24) also needs
+>   `CONFIG_MBEDTLS_HEAP_SIZE=1024`: at 512 the first-boot import fails with
+>   PSA -141. Upstream report draft: [upstream-sha512-issue.md](./upstream-sha512-issue.md).
 > - **The `0x06` config-save hang** was a `usb_thread` stack overflow, fixed
 >   2026-08-07 (see the third-session update below).
 >
