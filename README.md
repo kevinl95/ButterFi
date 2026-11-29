@@ -43,7 +43,7 @@ flowchart LR
 ButterFi is intended to be buyer-owned and self-hosted. A buyer can purchase a
 XIAO nRF52840 Plus, deploy [template.yaml](template.yaml) into their own AWS
 account, register their own Sidewalk device, and use the browser provisioning
-page to flash a prebuilt UF2 plus their device credential. This repo does not
+page to flash the [release UF2](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2) plus their device credential. This repo does not
 assume a shared ButterFi-operated backend.
 
 The concrete owner workflow is documented in
@@ -92,6 +92,18 @@ status/error registries — lives in one place:
 8. Downlink Lambda reads from DynamoDB and sends next batch of chunks
 
 ## Firmware Build
+
+**Most owners don't need to build anything.** Every
+[GitHub Release](https://github.com/kevinl95/ButterFi/releases/latest) carries
+a ready-to-flash [`butterfi-xiao-sidewalk.uf2`](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2) (plus its `.sha256`),
+built by CI from the tagged source in Nordic's pinned toolchain container
+([firmware-release.yml](.github/workflows/firmware-release.yml)). To reproduce a
+release locally with the same container:
+
+```bash
+podman run --rm -v "$PWD:/work/ButterFi:z" -w /work/ButterFi \
+  ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.2.4 -c scripts/ci-build-firmware.sh
+```
 
 The XIAO firmware build flow is documented in
 [docs/xiao-build.md](docs/xiao-build.md).
@@ -157,7 +169,8 @@ cloud is up:
 1. Create a Sidewalk **device profile** in AWS IoT Wireless (us-east-1).
 2. Bulk-create devices + credentials + a flashing batch with
    [scripts/bulk-provision-aws.py](scripts/bulk-provision-aws.py).
-3. Flash + provision each dongle via [web/provision.html](web/provision.html).
+3. Download the [release UF2](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2), then flash + provision each dongle via
+   [web/provision.html](web/provision.html).
 
 Full walkthrough: [docs/self-hosted-owner-setup.md](docs/self-hosted-owner-setup.md)
 and [docs/xiao-batch-provisioning.md](docs/xiao-batch-provisioning.md).

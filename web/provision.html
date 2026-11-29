@@ -871,13 +871,13 @@
     <div class="field">
       <label>Release Firmware UF2</label>
       <input type="file" id="firmware-file" accept=".uf2,application/octet-stream">
-      <div class="field-help">For most self-hosted setups, upload the prebuilt ButterFi release UF2 here. Leave this empty only when the batch package already embeds it.</div>
+      <div class="field-help">Download <a href="https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2">butterfi-xiao-sidewalk.uf2</a> from the latest ButterFi release, then select it here. Leave this empty only when the batch package already embeds it.</div>
     </div>
 
     <div class="field">
       <label>Sidewalk Credential Package <span class="badge">Optional</span></label>
       <input type="file" id="sidewalk-cred-file" accept=".hex,.bin,.json,text/plain,application/json,application/octet-stream">
-      <div class="field-help">Leave this empty when the selected batch device already includes its Sidewalk manufacturing credential. Otherwise upload either the raw AWS <code>certificate.json</code> file or a <code>.hex</code> or <code>.bin</code> credential asset. When present, the browser appends the resulting manufacturing page to the UF2 at the <code>mfg_storage</code> partition used by the firmware.</div>
+      <div class="field-help">Leave this empty when the selected batch device already includes its Sidewalk manufacturing credential. Otherwise upload either the raw AWS <code>certificate.json</code> file or a <code>.hex</code> or <code>.bin</code> credential asset. When present, the browser writes it to the device's <code>mfg_storage</code> partition over USB after the firmware boots (the UF2 bootloader can't write that partition).</div>
     </div>
 
     <button class="btn" id="btn-config-next" onclick="goToFlash()">

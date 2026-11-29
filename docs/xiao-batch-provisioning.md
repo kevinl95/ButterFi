@@ -160,8 +160,11 @@ This repo now includes [scripts/build-batch-package.py](../scripts/build-batch-p
 Example:
 
 ```bash
+# Release firmware from the latest GitHub Release:
+curl -LO https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2
+
 python3 scripts/build-batch-package.py \
-  --uf2 artifacts/butterfi-xiao-sidewalk.uf2 \
+  --uf2 butterfi-xiao-sidewalk.uf2 \
   --manifest provisioning/classroom-204.csv \
   --output artifacts/classroom-204-batch.json \
   --batch-id classroom-204-spring-2026 \
@@ -209,7 +212,7 @@ python3 scripts/bulk-provision-aws.py \
   --count 30 --name-prefix ROOM-204 \
   --school-id BOULDER-HS-01 --content-pkg k12-general \
   --batch-id room-204-spring-2026 \
-  --uf2 artifacts/butterfi-xiao-sidewalk.uf2 \
+  --uf2 butterfi-xiao-sidewalk.uf2 \
   --execute
 ```
 
@@ -223,7 +226,8 @@ when you want explicit ids.
 The batch package should be produced by a manufacturing, admin, or backend
 workflow, not by school staff. That workflow should:
 
-1. Choose a shared release UF2 for the rollout.
+1. Choose a shared release UF2 for the rollout: the [`butterfi-xiao-sidewalk.uf2`](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2)
+   from a GitHub Release, never a local debug build.
 2. Generate or import one Sidewalk credential package per device (e.g. with
    [scripts/bulk-provision-aws.py](../scripts/bulk-provision-aws.py)).
 3. Embed those assets into one batch JSON, either directly in backend code or by calling [scripts/build-batch-package.py](../scripts/build-batch-package.py).

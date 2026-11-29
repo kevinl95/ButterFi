@@ -36,13 +36,15 @@ Examples:
     --school-id BOULDER-HS-01 --content-pkg k12-general \\
     --batch-id room-204-spring-2026
 
-  # Actually create them and bundle the batch file:
+  # Actually create them and bundle the batch file (release UF2 from the
+  # latest GitHub Release, never a local debug build):
+  curl -LO https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2
   python3 scripts/bulk-provision-aws.py \\
     --device-profile-id c5f317ac-fe2e-4aa1-8031-e87ffb11d04a \\
     --count 30 --name-prefix ROOM-204 \\
     --school-id BOULDER-HS-01 --content-pkg k12-general \\
     --batch-id room-204-spring-2026 \\
-    --uf2 artifacts/butterfi-xiao-sidewalk.uf2 \\
+    --uf2 butterfi-xiao-sidewalk.uf2 \\
     --execute
 """
 

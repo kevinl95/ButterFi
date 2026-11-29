@@ -1,0 +1,84 @@
+name: Firmware release
+
+# Builds the ButterFi release UF2 from the tagged source and attaches it to the
+# GitHub Release, so owners download a file that provably matches the code
+# (https://github.com/<owner>/<repo>/releases/latest/download/butterfi-xiao-sidewalk.uf2).
+# On PRs and pushes that touch the firmware it only builds, to catch breakage.
+#
+# The build itself is scripts/ci-build-firmware.sh, run inside Nordic's pinned
+# toolchain image; the same command reproduces a release locally (see the
+# script header). It refuses to publish a debug profile.
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [ main ]
+    paths:
+      - 'firmware/**'
+      - 'scripts/build-xiao.sh'
+      - 'scripts/with-ncs-env.sh'
+      - 'scripts/ci-build-firmware.sh'
+      - '.github/workflows/firmware-release.yml'
+  pull_request:
+    paths:
+      - 'firmware/**'
+      - 'scripts/build-xiao.sh'
+      - 'scripts/with-ncs-env.sh'
+      - 'scripts/ci-build-firmware.sh'
+      - '.github/workflows/firmware-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      # NCS v3.2.4 toolchain (bundle 2ac5840438), pinned by digest.
+      image: ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.2.4@sha256:397bac78a3e3825ce30443d4cd28c377ea6e5a28910200820967b648d95f88bb
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ButterFi
+
+      # The NCS + sdk-sidewalk checkout is a few GB and only changes when the
+      # pinned revisions in ci-build-firmware.sh do.
+      - uses: actions/cache@v4
+        with:
+          path: ncs
+          key: ncs-${{ hashFiles('ButterFi/scripts/ci-build-firmware.sh') }}
+
+      - name: Build release UF2
+        working-directory: ButterFi
+        run: scripts/ci-build-firmware.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: butterfi-xiao-sidewalk
+          path: |
+            ButterFi/dist/butterfi-xiao-sidewalk.uf2
+            ButterFi/dist/butterfi-xiao-sidewalk.uf2.sha256
+          if-no-files-found: error
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: butterfi-xiao-sidewalk
+      - name: Attach UF2 to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            butterfi-xiao-sidewalk.uf2 butterfi-xiao-sidewalk.uf2.sha256 \
+            --repo "${{ github.repository }}" --clobber

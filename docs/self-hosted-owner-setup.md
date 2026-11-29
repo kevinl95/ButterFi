@@ -7,7 +7,7 @@ the Sidewalk registration, and the flashed device.
 
 After setup, the owner has:
 
-- a ButterFi XIAO device flashed with a prebuilt UF2 and a Sidewalk credential
+- a ButterFi XIAO device flashed with the [release UF2](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2) and a Sidewalk credential
 - a ButterFi CloudFormation stack running in their own AWS account
 - a Sidewalk wireless device registered against the destination created by that stack
 - a browser provisioning flow that can be hosted on GitHub Pages or any other HTTPS static host
@@ -34,7 +34,7 @@ The other outputs are operational or debugging outputs for the stack itself.
 4. In AWS IoT Wireless, create or register the buyer's Sidewalk wireless device using that destination.
 5. Download the combined AWS `certificate.json` for that device. If you only have CLI exports, also save the JSON responses from `get-wireless-device` and `get-device-profile`.
 6. Open [web/provision.html](../web/provision.html) from GitHub Pages, another HTTPS static host, or `http://localhost`.
-7. Upload a prebuilt ButterFi UF2 and either the raw `certificate.json` or, for CLI-only exports, a generated `.hex` or `.bin` credential asset from [scripts/build-sidewalk-credential.py](../scripts/build-sidewalk-credential.py), then flash the device.
+7. Download the [release UF2](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2) from the latest GitHub Release. Upload it and either the raw `certificate.json` or, for CLI-only exports, a generated `.hex` or `.bin` credential asset from [scripts/build-sidewalk-credential.py](../scripts/build-sidewalk-credential.py), then flash the device.
 8. Reconnect over the ButterFi runtime serial port and save `school_id`, `device_name`, and `content_pkg` into NVS.
 
 ## Create Stack Entry Point
@@ -74,7 +74,7 @@ aws cloudformation deploy \
 
 Today the provisioning page consumes:
 
-- a prebuilt ButterFi UF2
+- the ButterFi release UF2 (attached to every GitHub Release)
 - a raw AWS `certificate.json` or a Sidewalk credential asset in `.hex` or `.bin` form
 - `school_id`
 - `device_name`
