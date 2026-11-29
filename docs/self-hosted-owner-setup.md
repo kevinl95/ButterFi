@@ -39,21 +39,23 @@ The other outputs are operational or debugging outputs for the stack itself.
 
 ## Create Stack Entry Point
 
-If you publish [template.yaml](../template.yaml) at a stable HTTPS URL, you can
-expose an AWS CloudFormation quick-create link from your docs or website.
+[![Launch Stack](https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png)](https://console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create/review?templateURL=https%3A%2F%2Fbutterfi-deploy-us-east-1.s3.us-east-1.amazonaws.com%2Fbutterfi.yaml&stackName=butterfi)
 
-Template:
-
-```text
-https://console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/quickcreate?templateURL=<urlencoded-template-url>&stackName=butterfi
-```
+The button opens CloudFormation in **your own** AWS account (us-east-1, pinned)
+with the published template loaded. That template lives at
+`https://butterfi-deploy-us-east-1.s3.us-east-1.amazonaws.com/butterfi.yaml` and is
+re-published from [template.yaml](../template.yaml) on every GitHub Release by
+[publish-template.yml](../.github/workflows/publish-template.yml), so the button
+always deploys the current release.
 
 Notes:
 
-- the template URL must be reachable by AWS over HTTPS
-- for CloudFormation quick-create, the template URL itself must point to an S3 object
-- the deploy still needs the IAM acknowledgment in the console ("AWS CloudFormation might create IAM resources"; `CAPABILITY_IAM` on the CLI)
-- GitHub Pages or another HTTPS site can host the helper page, but not the CloudFormation template target for quick-create
+- review the parameters, then tick the IAM acknowledgment ("AWS CloudFormation might create IAM resources"; `CAPABILITY_IAM` on the CLI) and Create Stack
+- if you fork ButterFi and want your own button: the template URL must be an S3
+  object reachable by AWS over HTTPS (GitHub Pages can't be the target), and the
+  Brotli layer zip named by `BrotliLayerKey` must sit in the same bucket
+  (`ArtifactBucket`); publish-template.yml does both. URL-encode your template
+  URL into `...#/stacks/create/review?templateURL=<encoded>&stackName=butterfi`
 
 CLI deploy is also supported. The template is over CloudFormation's
 51,200-byte limit for direct uploads, so `deploy` needs an S3 bucket of yours

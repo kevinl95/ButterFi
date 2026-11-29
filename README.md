@@ -144,6 +144,8 @@ review the parameters, check the IAM acknowledgment, and Create Stack. It stands
 up the whole backend (Sidewalk destination, Lambdas, DynamoDB, IoT rules).
 **Must be us-east-1** (Amazon Sidewalk is us-east-1-only) — the link pins it;
 don't switch regions.
+The template behind the button is re-published on every GitHub Release, so it
+always matches the latest release.
 
 Prefer the CLI? Same template. It's larger than the 51,200 bytes CloudFormation
 accepts directly, so `deploy` stages it in an S3 bucket of yours first; any
