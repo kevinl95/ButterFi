@@ -16,7 +16,6 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/usb/usb_device.h>
 #include <zephyr/drivers/uart.h>
-#include <zephyr/data/json.h>
 #include <zephyr/fs/nvs.h>
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/sys/reboot.h>
@@ -204,7 +203,6 @@ static int64_t next_reconnect_arm_ms;
 
 #define BUTTERFI_SIDEWALK_MSG_QUERY 0x01
 #define BUTTERFI_SIDEWALK_MSG_RESEND 0x02
-#define BUTTERFI_SIDEWALK_MSG_ACK 0x03
 #define BUTTERFI_SIDEWALK_MSG_RESPONSE_CHUNK 0x81
 /* Sidewalk BLE caps a single message at 255 bytes; our uplink adds a 2-byte
  * header (type + request id), so the app payload must stay <= 253. A larger
@@ -362,61 +360,6 @@ static void note_host_frame_seen(uint8_t frame_type, uint8_t request_id)
     LOG_INF("USB host frame: type=0x%02x id=%u", frame_type, request_id);
 }
 
-struct butterfi_host_config_json {
-    char school_id[BUTTERFI_SCHOOL_ID_MAX];
-    char device_name[BUTTERFI_DEVICE_NAME_MAX];
-    char content_pkg[BUTTERFI_CONTENT_PKG_MAX];
-};
-
-static const struct json_obj_descr butterfi_host_config_descr[] = {
-    JSON_OBJ_DESCR_PRIM(struct butterfi_host_config_json, school_id, JSON_TOK_STRING_BUF),
-    JSON_OBJ_DESCR_PRIM(struct butterfi_host_config_json, device_name, JSON_TOK_STRING_BUF),
-    JSON_OBJ_DESCR_PRIM(struct butterfi_host_config_json, content_pkg, JSON_TOK_STRING_BUF),
-};
-
-static int save_host_config_payload(const uint8_t *payload, uint16_t payload_len)
-{
-    char json_buffer[513];
-    struct butterfi_host_config_json host_cfg = { 0 };
-    butterfi_config_t cfg = { 0 };
-    int64_t decoded;
-
-    if (payload == NULL || payload_len == 0 || payload_len >= sizeof(json_buffer)) {
-        return -EMSGSIZE;
-    }
-
-    memcpy(json_buffer, payload, payload_len);
-    json_buffer[payload_len] = '\0';
-
-    decoded = json_obj_parse(json_buffer,
-                             payload_len,
-                             butterfi_host_config_descr,
-                             ARRAY_SIZE(butterfi_host_config_descr),
-                             &host_cfg);
-    if (decoded < 0) {
-        return (int)decoded;
-    }
-
-    if ((decoded & (BIT(0) | BIT(2))) != (BIT(0) | BIT(2))) {
-        return -EINVAL;
-    }
-
-    if (host_cfg.school_id[0] == '\0' || host_cfg.content_pkg[0] == '\0') {
-        return -EINVAL;
-    }
-
-    strncpy(cfg.school_id, host_cfg.school_id, sizeof(cfg.school_id) - 1);
-    strncpy(cfg.content_pkg, host_cfg.content_pkg, sizeof(cfg.content_pkg) - 1);
-
-    if (host_cfg.device_name[0] != '\0') {
-        strncpy(cfg.device_name, host_cfg.device_name, sizeof(cfg.device_name) - 1);
-    } else {
-        strncpy(cfg.device_name, "ButterFi-Dongle", sizeof(cfg.device_name) - 1);
-    }
-
-    return butterfi_config_save(&cfg);
-}
-
 static void note_usb_tx_result(int ret, const char *label)
 {
     if (ret == 0) {
@@ -463,27 +406,6 @@ static void handle_host_frame(uint8_t frame_type,
     case BUTTERFI_USB_FRAME_HOST_STATUS_REQUEST:
         note_usb_tx_result(butterfi_usb_send_status(), "status");
         break;
-
-    case BUTTERFI_USB_FRAME_HOST_CONFIG_SAVE: {
-        int ret = save_host_config_payload(payload, payload_len);
-
-        if (ret < 0) {
-            uint8_t error_code = (ret == -EINVAL || ret == -EMSGSIZE)
-                ? BUTTERFI_USB_ERROR_INVALID_HOST_FRAME
-                : BUTTERFI_USB_ERROR_CONFIG_SAVE_FAILED;
-            const char *message = (ret == -EINVAL || ret == -EMSGSIZE)
-                ? "invalid config payload"
-                : "config save failed";
-
-            LOG_ERR("Config save failed: %d", ret);
-            (void)butterfi_usb_send_transfer_error(request_id, error_code, message);
-            break;
-        }
-
-        note_usb_tx_result(butterfi_usb_send_config_saved(request_id, "config saved"),
-                           "config-saved");
-        break;
-    }
 
     case BUTTERFI_USB_FRAME_HOST_MFG_WRITE: {
 #if BUTTERFI_INCLUDE_SIDEWALK
@@ -1228,15 +1150,10 @@ int main(void)
 
     LOG_INF("ButterFi v%s starting", BUTTERFI_VERSION);
 
-    /* Load config from NVS — school ID, content package, etc. */
+    /* Mount ButterFi's own NVS (it holds the one-time-maintenance marker). */
     ret = butterfi_config_load();
     if (ret < 0) {
-        LOG_WRN("No config found — device needs provisioning");
-        current_led_state = LED_STATE_UNPROVISIONED;
-    } else {
-        LOG_INF("Config loaded: school=%s pkg=%s",
-                butterfi_config_get_school_id(),
-                butterfi_config_get_content_pkg());
+        LOG_WRN("ButterFi NVS unavailable (%d)", ret);
     }
 
     /* USB CDC-ACM for provisioning tool comms */

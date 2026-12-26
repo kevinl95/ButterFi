@@ -33,7 +33,6 @@ Examples:
   python3 scripts/bulk-provision-aws.py \\
     --device-profile-id c5f317ac-fe2e-4aa1-8031-e87ffb11d04a \\
     --count 30 --name-prefix ROOM-204 \\
-    --school-id BOULDER-HS-01 --content-pkg k12-general \\
     --batch-id room-204-spring-2026
 
   # Actually create them and bundle the batch file (release UF2 from the
@@ -42,7 +41,6 @@ Examples:
   python3 scripts/bulk-provision-aws.py \\
     --device-profile-id c5f317ac-fe2e-4aa1-8031-e87ffb11d04a \\
     --count 30 --name-prefix ROOM-204 \\
-    --school-id BOULDER-HS-01 --content-pkg k12-general \\
     --batch-id room-204-spring-2026 \\
     --uf2 butterfi-xiao-sidewalk.uf2 \\
     --execute
@@ -53,6 +51,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -123,36 +122,45 @@ def provision_one(
     sidewalk_base: str | None,
 ) -> Path:
     """Create + export + build credential for one device. Returns the .hex path.
-    Resumes: if the .hex already exists, no AWS call is made."""
+    Resumes: if the .hex already exists, no AWS call is made; if the AWS device
+    was already created and exported (a later step failed), it is reused, not
+    created a second time."""
     device_id = device["device_id"]
     hex_path = cred_dir / f"{device_id}.hex"
     if hex_path.is_file():
         eprint(f"  [skip] {device_id}: credential already present")
         return hex_path
 
-    # 1. create the Sidewalk wireless device under the profile
-    created = aws_json(
-        [
-            "create-wireless-device",
-            "--type", "Sidewalk",
-            "--name", device["device_name"],
-            "--destination-name", destination,
-            "--sidewalk", f"DeviceProfileId={profile_id}",
-        ],
-        region,
-    )
-    wireless_id = created["Id"]
-
-    # 2. export the device's credential material
-    wd = aws_json(
-        ["get-wireless-device", "--identifier", wireless_id, "--identifier-type", "WirelessDeviceId"],
-        region,
-    )
     dev_aws_dir = aws_dir / device_id
-    dev_aws_dir.mkdir(parents=True, exist_ok=True)
     wd_path = dev_aws_dir / "wireless_device.json"
-    wd_path.write_text(json.dumps(wd, indent=2), encoding="utf-8")
-    (dev_aws_dir / "wireless_device_id.txt").write_text(wireless_id + "\n", encoding="utf-8")
+    id_path = dev_aws_dir / "wireless_device_id.txt"
+    if id_path.is_file():
+        wireless_id = id_path.read_text(encoding="utf-8").strip()
+        eprint(f"  [resume] {device_id}: reusing AWS device {wireless_id}")
+    else:
+        # 1. create the Sidewalk wireless device under the profile. Its ID is
+        # saved at once, so a failure in any later step never creates a second.
+        created = aws_json(
+            [
+                "create-wireless-device",
+                "--type", "Sidewalk",
+                "--name", device["device_name"],
+                "--destination-name", destination,
+                "--sidewalk", f"DeviceProfileId={profile_id}",
+            ],
+            region,
+        )
+        wireless_id = created["Id"]
+        dev_aws_dir.mkdir(parents=True, exist_ok=True)
+        id_path.write_text(wireless_id + "\n", encoding="utf-8")
+
+    # 2. export the device's credential material (contains its private keys)
+    if not wd_path.is_file():
+        wd = aws_json(
+            ["get-wireless-device", "--identifier", wireless_id, "--identifier-type", "WirelessDeviceId"],
+            region,
+        )
+        wd_path.write_text(json.dumps(wd, indent=2), encoding="utf-8")
 
     # 3. build the mfg_storage credential (.hex/.bin) via the official provisioner
     cmd = [
@@ -175,7 +183,7 @@ def write_manifest(path: Path, rows: list[dict[str, str]]) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(
             handle,
-            fieldnames=["device_id", "device_name", "credential_path", "school_id", "content_pkg"],
+            fieldnames=["device_id", "device_name", "credential_path"],
         )
         writer.writeheader()
         for row in rows:
@@ -194,8 +202,6 @@ def parse_args() -> argparse.Namespace:
     group.add_argument("--start-index", type=int, default=1, help="first index for auto ids")
     group.add_argument("--names-file", help="file of 'device_id[,device_name]' lines instead of --count")
 
-    p.add_argument("--school-id", default="", help="school/location id for the batch rows")
-    p.add_argument("--content-pkg", default="", help="content package for the batch rows")
     p.add_argument("--batch-id", default="butterfi-batch", help="batch id (names the output dir + manifest)")
     p.add_argument("--batch-label", default="", help="operator-facing batch label")
     p.add_argument("--output-dir", help="output dir (default: provisioning/<batch-id>)")
@@ -216,6 +222,9 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    # Everything written below (and by the builders it runs) holds device
+    # private keys: make it readable by this user only.
+    os.umask(0o077)
     args = parse_args()
     output_dir = Path(args.output_dir) if args.output_dir else (DEFAULT_OUTPUT_ROOT / args.batch_id)
     aws_dir = output_dir / "aws"
@@ -267,8 +276,6 @@ def main() -> int:
             "device_id": device["device_id"],
             "device_name": device["device_name"],
             "credential_path": str(hex_path),
-            "school_id": args.school_id,
-            "content_pkg": args.content_pkg,
         })
 
     if rows:
@@ -286,10 +293,6 @@ def main() -> int:
         ]
         if args.batch_label:
             cmd += ["--label", args.batch_label]
-        if args.school_id:
-            cmd += ["--default-school-id", args.school_id]
-        if args.content_pkg:
-            cmd += ["--default-content-pkg", args.content_pkg]
         run(cmd, capture=False)
         eprint(f"Wrote batch package: {batch_out}")
 

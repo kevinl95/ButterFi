@@ -56,7 +56,9 @@ function appendInlineContent(el, text, linkMap) {
         const url = linkMap.get(ref);
         const anchor = document.createElement("a");
         anchor.textContent = label || url || `[${ref}]`;
-        if (url) {
+        // Only web pages can be followed; never hand the browser a javascript:,
+        // data: or mailto: URL, even though a click only sends it as a query.
+        if (url && /^https?:\/\//i.test(url)) {
             anchor.href = url;
             anchor.dataset.ref = ref;
         } else {

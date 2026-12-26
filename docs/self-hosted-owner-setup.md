@@ -1,65 +1,22 @@
-# Self-Hosted Owner Setup
+# Owner setup (one device)
 
-This is the primary ButterFi ownership model: the buyer owns the AWS account,
-the Sidewalk registration, and the flashed device.
+You own everything: the AWS account, the Sidewalk registration and the dongle.
+For a classroom of dongles, use [xiao-batch-provisioning.md](./xiao-batch-provisioning.md)
+instead of repeating steps 2-4 by hand.
 
-## Target Outcome
-
-After setup, the owner has:
-
-- a ButterFi XIAO device flashed with the [release UF2](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2) and a Sidewalk credential
-- a ButterFi CloudFormation stack running in their own AWS account
-- a Sidewalk wireless device registered against the destination created by that stack
-- a browser provisioning flow that can be hosted on GitHub Pages or any other HTTPS static host
-
-## What CloudFormation Does
-
-Deploying [template.yaml](../template.yaml) creates the backend path: the
-Sidewalk destination, IoT rules, Lambdas, SQS queue, DynamoDB table, logs, and
-alarms.
-
-It does not create per-device Sidewalk credentials for the buyer.
-
-The important stack output for device onboarding today is:
-
-- `SidewalkDestinationName`
-
-The other outputs are operational or debugging outputs for the stack itself.
-
-## Buyer Workflow
-
-1. Buy a XIAO module or a ButterFi kit.
-2. Create the ButterFi stack in the buyer's AWS account.
-3. Copy the `SidewalkDestinationName` output from the deployed stack.
-4. In AWS IoT Wireless, create or register the buyer's Sidewalk wireless device using that destination.
-5. Download the combined AWS `certificate.json` for that device. If you only have CLI exports, also save the JSON responses from `get-wireless-device` and `get-device-profile`.
-6. Open [web/provision.html](../web/provision.html) from GitHub Pages, another HTTPS static host, or `http://localhost`.
-7. Download the [release UF2](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2) from the latest GitHub Release. Upload it and either the raw `certificate.json` or, for CLI-only exports, a generated `.hex` or `.bin` credential asset from [scripts/build-sidewalk-credential.py](../scripts/build-sidewalk-credential.py), then flash the device.
-8. Reconnect over the ButterFi runtime serial port and save `school_id`, `device_name`, and `content_pkg` into NVS.
-
-## Create Stack Entry Point
+## 1. Deploy the stack
 
 [![Launch Stack](https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png)](https://console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create/review?templateURL=https%3A%2F%2Fbutterfi-deploy-us-east-1.s3.us-east-1.amazonaws.com%2Fbutterfi.yaml&stackName=butterfi)
 
-The button opens CloudFormation in **your own** AWS account (us-east-1, pinned)
-with the published template loaded. That template lives at
-`https://butterfi-deploy-us-east-1.s3.us-east-1.amazonaws.com/butterfi.yaml` and is
-re-published from [template.yaml](../template.yaml) on every GitHub Release by
-[publish-template.yml](../.github/workflows/publish-template.yml), so the button
-always deploys the current release.
+The button opens CloudFormation in your account (pinned to us-east-1, the only
+Sidewalk region) with the current release's template. Tick the IAM
+acknowledgment and create the stack. The stack creates the Sidewalk
+destination, Lambdas, queue, tables, logs and alarms. It does not create device
+credentials.
 
-Notes:
-
-- review the parameters, then tick the IAM acknowledgment ("AWS CloudFormation might create IAM resources"; `CAPABILITY_IAM` on the CLI) and Create Stack
-- if you fork ButterFi and want your own button: the template URL must be an S3
-  object reachable by AWS over HTTPS (GitHub Pages can't be the target), and the
-  Brotli layer zip named by `BrotliLayerKey` must sit in the same bucket
-  (`ArtifactBucket`); publish-template.yml does both. URL-encode your template
-  URL into `...#/stacks/create/review?templateURL=<encoded>&stackName=butterfi`
-
-CLI deploy is also supported. The template is over CloudFormation's
-51,200-byte limit for direct uploads, so `deploy` needs an S3 bucket of yours
-(any bucket in us-east-1) to stage it in:
+From the CLI instead: the template is over CloudFormation's 51,200-byte
+direct-upload limit, so `deploy` stages it in an S3 bucket of yours (any
+us-east-1 bucket):
 
 ```bash
 BUCKET="butterfi-cfn-$(aws sts get-caller-identity --query Account --output text)"
@@ -72,46 +29,40 @@ aws cloudformation deploy \
   --region us-east-1
 ```
 
-## What The Provisioning Page Actually Uses
+## 2. Create the Sidewalk device
 
-Today the provisioning page consumes:
+In AWS IoT Wireless (us-east-1):
 
-- the ButterFi release UF2 (attached to every GitHub Release)
-- a raw AWS `certificate.json` or a Sidewalk credential asset in `.hex` or `.bin` form
-- `school_id`
-- `device_name`
-- `content_pkg`
+1. Create a Sidewalk device profile, if you don't have one.
+2. Create a Sidewalk wireless device with that profile and the stack's
+   `SidewalkDestinationName` output (default `ButterFiDestination`).
+3. Download the device's combined `certificate.json`.
 
-It does not currently consume raw CloudFormation outputs directly.
+## 3. Flash the dongle
 
-The current role of the stack output is upstream: `SidewalkDestinationName` is
-used when the buyer creates the Sidewalk wireless device in AWS IoT Wireless.
-The resulting AWS export is then either uploaded directly to the browser when
-it is the combined `certificate.json`, or converted into a credential asset for
-CLI-only export paths.
+1. Download the [release firmware](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2).
+2. Open the [provisioning page](https://kevinl95.github.io/ButterFi/provision.html)
+   in Chrome or Edge. Select the UF2 and the `certificate.json`.
+3. Double-tap the board's reset button so its `XIAO-BOOT` drive appears, select
+   that drive, and write the firmware. The board may vanish before the write
+   finishes; that is normal for this bootloader.
+4. When the board reboots, click **Connect runtime serial**. The page writes the
+   credential over USB (the bootloader can't write that flash area), waits for
+   the reboot, and confirms the firmware is running.
 
-## Optional Offline Conversion
+## 4. First connection
 
-If the buyer downloaded the combined AWS `certificate.json`,
-[web/provision.html](../web/provision.html) can ingest that file directly.
+Put the dongle near a Sidewalk gateway (any Echo or Ring with Sidewalk turned
+on, yours or a neighbor's). The first registration takes about half a minute.
+Then open the [student browser](https://kevinl95.github.io/ButterFi/browse.html)
+and load a page.
 
-Offline conversion is still useful when:
+## Only have CLI exports?
 
-- the buyer only has `get-wireless-device` and `get-device-profile` JSON exports
-- the buyer wants reusable `.hex` or `.bin` assets for batch packaging
-- the buyer wants a CLI-driven provisioning workflow
-
-If the buyer downloaded a combined `certificate.json` from AWS:
-
-```bash
-python3 scripts/build-sidewalk-credential.py \
-  --certificate-json provisioning/aws/device/certificate.json \
-  --basename my-device \
-  --output-dir provisioning/credentials
-```
-
-If the buyer exported `get-wireless-device` and `get-device-profile` JSON
-instead:
+The page reads `certificate.json` directly. If you have the JSON from
+`aws iotwireless get-wireless-device` and `get-device-profile` instead, convert
+them first (needs the
+[Sidewalk SDK](https://github.com/nrfconnect/sdk-sidewalk) via `SIDEWALK_BASE`):
 
 ```bash
 python3 scripts/build-sidewalk-credential.py \
@@ -121,27 +72,15 @@ python3 scripts/build-sidewalk-credential.py \
   --output-dir provisioning/credentials
 ```
 
-Either command produces `.bin` and `.hex` files that can be uploaded in
-[web/provision.html](../web/provision.html) or embedded into batch packages.
+Upload the resulting `.hex` or `.bin` in place of `certificate.json`.
+`provisioning/` is gitignored because these files hold the device's private
+keys.
 
-## Gap Between Current UX And The Ideal UX
+## Your own Launch Stack button (forks)
 
-If you want the exact flow of "create stack, bring one thing to the browser,
-flash", the remaining gap is between CloudFormation and the browser page.
-
-The current repo still requires the buyer to:
-
-1. leave CloudFormation and visit AWS IoT Wireless
-2. create or register the Sidewalk device there
-3. download the Sidewalk credential export there
-
-If the buyer only has CLI exports rather than the combined `certificate.json`,
-there is still one extra conversion step via
-[scripts/build-sidewalk-credential.py](../scripts/build-sidewalk-credential.py).
-The repo still does not eliminate the AWS IoT Wireless console or API detour.
-
-## Relationship To Batch Provisioning
-
-The batch flow in [docs/xiao-batch-provisioning.md](./xiao-batch-provisioning.md)
-is optional. It is useful for manufacturing, classroom rollout, or preparing
-many devices at once, but it is not the primary self-hosted owner setup path.
+The template URL must be an S3 object AWS can reach over HTTPS (GitHub Pages
+won't work), and the Brotli layer zip named by `BrotliLayerKey` must be in the
+same bucket (`ArtifactBucket`).
+[publish-template.yml](../.github/workflows/publish-template.yml) uploads both
+on every release. URL-encode your template URL into
+`...#/stacks/create/review?templateURL=<encoded>&stackName=butterfi`.

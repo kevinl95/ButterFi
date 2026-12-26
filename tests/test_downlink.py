@@ -22,8 +22,10 @@ class FakeTable:
                        'data': base64.b64encode(bytes([i])).decode()} for i in range(total)]
 
     def query(self, **kwargs):
-        prefix = kwargs['ExpressionAttributeValues'][':prefix']
-        return {'Items': [it for it in self.items if it['chunkKey'].startswith(prefix)]}
+        # BETWEEN on the sort key, results in key order (like DynamoDB)
+        assert 'BETWEEN' in kwargs['KeyConditionExpression']
+        values = kwargs['ExpressionAttributeValues']
+        return {'Items': [it for it in self.items if values[':lo'] <= it['chunkKey'] <= values[':hi']]}
 
     def update_item(self, **kwargs):
         self.counter += kwargs['ExpressionAttributeValues'][':n']
@@ -93,6 +95,9 @@ class DownlinkTests(unittest.TestCase):
         table, wl = FakeTable(5, 4), FakeWireless(failures=['ThrottlingException'] * 3)
         with mock.patch.object(m.time, 'monotonic', side_effect=lambda: next(clock)):
             self.assertEqual(self.run_handler(table, wl)['sent'], 0)
+
+    def test_start_past_the_end(self):
+        self.assertEqual(self.run_handler(FakeTable(5, 4), FakeWireless(), start_idx=4)['statusCode'], 404)
 
     def test_missing_request(self):
         self.assertEqual(self.run_handler(FakeTable(5, 4), FakeWireless(), request_id=9)['statusCode'], 404)

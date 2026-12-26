@@ -1,9 +1,8 @@
 /*
  * butterfi_config.h
  *
- * NVS-backed device configuration.
- * Values are written by the web provisioning tool over USB CDC,
- * and read at boot to configure Sidewalk and content selection.
+ * ButterFi's own small NVS store (the butterfi_storage partition). Today it
+ * holds only the one-time-maintenance generation marker.
  */
 
 #ifndef BUTTERFI_CONFIG_H
@@ -11,34 +10,15 @@
 
 #include <zephyr/kernel.h>
 
-/* NVS key IDs */
-#define NVS_ID_SCHOOL_ID     1
-#define NVS_ID_DEVICE_NAME   2
-#define NVS_ID_CONTENT_PKG   3
-#define NVS_ID_PROVISIONED   4   /* u8: 0=no, 1=yes */
+/* NVS key IDs. 1-4 held the retired school_id / device_name / content_pkg /
+ * provisioned settings (never used); don't reuse them, old boards may still
+ * carry those records. */
 #define NVS_ID_MAINT_GEN     5   /* u32: one-time-maintenance generation */
 
-#define BUTTERFI_SCHOOL_ID_MAX   32
-#define BUTTERFI_DEVICE_NAME_MAX 48
-#define BUTTERFI_CONTENT_PKG_MAX 24
-
-typedef struct {
-    char school_id[BUTTERFI_SCHOOL_ID_MAX];
-    char device_name[BUTTERFI_DEVICE_NAME_MAX];
-    char content_pkg[BUTTERFI_CONTENT_PKG_MAX];
-    bool provisioned;
-} butterfi_config_t;
-
 /**
- * Load config from NVS flash storage.
- * Returns 0 on success, -ENOENT if not yet provisioned.
+ * Mount the ButterFi NVS store. Returns 0 on success.
  */
 int butterfi_config_load(void);
-
-/**
- * Write a new config to NVS. Called by the USB provisioning handler.
- */
-int butterfi_config_save(const butterfi_config_t *cfg);
 
 /**
  * Erase all stored config (factory reset).
@@ -52,10 +32,5 @@ void butterfi_config_clear(void);
  */
 int butterfi_config_get_maint_gen(uint32_t *gen);
 int butterfi_config_set_maint_gen(uint32_t gen);
-
-const char *butterfi_config_get_school_id(void);
-const char *butterfi_config_get_device_name(void);
-const char *butterfi_config_get_content_pkg(void);
-bool        butterfi_config_is_provisioned(void);
 
 #endif /* BUTTERFI_CONFIG_H */

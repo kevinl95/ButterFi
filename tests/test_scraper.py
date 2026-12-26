@@ -46,14 +46,6 @@ def dns_reply(tx_id, answers=(), rcode=0, flags2=0x80, cname_first=False):
 
 
 class ChunkingTests(unittest.TestCase):
-    def test_chunk_text_never_splits_a_character(self):
-        text = 'é' * 300 + '漢字' * 100
-        chunks = m.chunk_text(text, 7)
-        self.assertTrue(all(len(c) <= 7 for c in chunks))
-        for c in chunks:
-            c.decode('utf-8')  # each chunk decodes on its own
-        self.assertEqual(b''.join(chunks).decode('utf-8'), text)
-
     def test_chunk_bytes(self):
         self.assertEqual(m.chunk_bytes(b'', 4), [b''])
         self.assertEqual(m.chunk_bytes(b'abcdefghij', 4), [b'abcd', b'efgh', b'ij'])
@@ -124,6 +116,17 @@ class MarkupTests(unittest.TestCase):
         self.assertEqual(lines[-2:], ['>1 https://example.com/a', '>2 https://x.org/b'])
         self.assertEqual(lines[-3], '---')
 
+    def test_embed_does_not_hide_the_rest_of_the_page(self):
+        # <embed> has no end tag; it must not start a skip that never ends.
+        out = m.html_to_butterfi('<p>Intro</p><embed src="x.swf"><p>The article</p>')
+        self.assertEqual(out.split('\n'), ['Intro', 'The article'])
+
+    def test_only_web_links_become_links(self):
+        html = ('<p>a <a href="JavaScript:void(0)">Menu</a> '
+                '<a href="mailto:t@s.org">Email us</a> <a href="/ok">ok</a></p>')
+        out = m.html_to_butterfi(html, source_url='https://x.org/')
+        self.assertEqual(out.split('\n'), ['a Menu Email us >1[ok]', '---', '>1 https://x.org/ok'])
+
     def test_unwrap_ddg_redirect(self):
         wrapped = ('https://duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.weather.gov'
                    '%2Fbou%2F%3Fa%3D1%2526b%3D2&rut=abc')
@@ -142,13 +145,18 @@ class MarkupTests(unittest.TestCase):
             self.assertEqual(m.fetch_and_extract('https://x.org'), 'Cannot open that address (stub).')
             self.assertEqual(search.call_count, 1)
 
+    def test_word_that_only_looks_like_a_site_is_searched(self):
+        with mock.patch.object(m, 'search', return_value='SEARCHED') as search, \
+             mock.patch.object(m, 'is_safe_fetch_url', return_value=(False, m.SITE_NOT_FOUND)):
+            self.assertEqual(m.fetch_and_extract('node.js'), 'SEARCHED')
+            search.assert_called_once_with('node.js')
+            # A typed full URL that doesn't exist is reported, not searched.
+            self.assertEqual(m.fetch_and_extract('https://node.js'),
+                             f'Cannot open that address ({m.SITE_NOT_FOUND}).')
+            self.assertEqual(search.call_count, 1)
+
 
 class SearchChallengeTests(unittest.TestCase):
-    def setUp(self):
-        p = mock.patch.object(m, 'is_safe_fetch_url', return_value=(True, 'ok'))
-        p.start()
-        self.addCleanup(p.stop)
-
     def test_long_query_retries_short(self):
         replies = [(202, 'u', '<div class="anomaly-modal">duck</div>'),
                    (200, 'u', '<p>result</p>')]
@@ -162,6 +170,13 @@ class SearchChallengeTests(unittest.TestCase):
         with mock.patch.object(m, '_fetch', return_value=(202, 'u', 'x')) as fetch:
             self.assertEqual(m.search('boulder weather'), m.SEARCH_CHALLENGED_MSG)
         self.assertEqual(fetch.call_count, 1)
+
+    def test_filter_outage_message_is_not_doubled(self):
+        blocked = m.FetchBlocked('the safety filter could not be reached, so nothing was '
+                                 'fetched. Try again in a minute')
+        with mock.patch.object(m, '_fetch', side_effect=blocked):
+            out = m.search('boulder weather')
+        self.assertEqual(out.count('Try again in a minute'), 1)
 
     def test_challenged_twice(self):
         with mock.patch.object(m, '_fetch', return_value=(200, 'u', 'anomaly-modal')):

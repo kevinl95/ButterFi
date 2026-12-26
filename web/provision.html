@@ -846,26 +846,9 @@
     </div>
 
     <div class="field">
-      <label>School / Location ID</label>
-      <input type="text" id="school-id" placeholder="e.g. BOULDER-HS-01" autocomplete="off" spellcheck="false">
-    </div>
-
-    <div class="field">
-      <label>Device Name <span class="badge">Optional</span></label>
+      <label>Device Label <span class="badge">Optional</span></label>
       <input type="text" id="device-name" placeholder="e.g. Classroom 204" autocomplete="off">
-    </div>
-
-    <div class="field">
-      <label>Content Package</label>
-      <div class="select-wrap">
-        <select id="content-pkg">
-          <option value="k12-general">K–12 General</option>
-          <option value="k12-stem">K–12 STEM Focus</option>
-          <option value="k12-literacy">K–12 Literacy Focus</option>
-          <option value="higher-ed">Higher Education</option>
-          <option value="custom">Custom (advanced)</option>
-        </select>
-      </div>
+      <div class="field-help">Only used in this page's flash log, so you can tell boards apart. Nothing is stored on the device.</div>
     </div>
 
     <div class="field">
@@ -888,7 +871,7 @@
   <!-- PANEL 2: Flash -->
   <div class="panel" id="panel-flash">
     <h1>Prepare the board for first flight</h1>
-    <p class="subtitle">Wake the XIAO UF2 bootloader, select the removable drive it exposes, and write the release image. After the board restarts, this page finishes the runtime serial handoff so Sidewalk credentials and classroom settings land in the right place.</p>
+    <p class="subtitle">Wake the XIAO UF2 bootloader, select the removable drive it exposes, and write the release image. After the board restarts, this page connects to it over USB to write its Sidewalk credential and confirm it booted.</p>
 
     <div class="flash-layout">
       <div class="flash-guide">
@@ -938,7 +921,7 @@
         <div class="batch-card" id="runtime-config-section" style="display:none">
           <div class="batch-title">Finish runtime serial handoff</div>
           <div class="field-help" id="runtime-config-help">
-            After the UF2 copy finishes and the board reboots, connect to the ButterFi runtime serial port to save the device config into NVS.
+            After the UF2 copy finishes and the board reboots, connect to the ButterFi runtime serial port to write the Sidewalk credential (if any) and confirm the firmware booted.
           </div>
           <div class="status-msg" id="runtime-config-msg">Waiting for flash to finish...</div>
           <div class="inline-actions">
@@ -1007,13 +990,11 @@ const USB = {
   sync2: 0x46,
   version: 0x01,
   frameHostStatusRequest: 0x05,
-  frameHostConfigSave: 0x06,
   frameHostMfgWrite: 0x07,
   frameDeviceStatus: 0x81,
   frameDeviceUplinkAccepted: 0x82,
   frameDeviceTransferError: 0x85,
   frameDeviceDebugText: 0x87,
-  frameDeviceConfigSaved: 0x88,
   frameDeviceMfgWriteOk: 0x89,
   maxPayload: 512,
 };
@@ -1047,7 +1028,6 @@ const runtimeErrorCodeLabels = {
   0x04: 'Cloud fetch failed',
   0x05: 'Transfer timed out',
   0x06: 'Protocol mismatch',
-  0x07: 'Config save failed',
   0x08: 'Mfg write failed',
 };
 
@@ -1079,11 +1059,6 @@ function goToConfig() {
 function goToFlash() {
   const cfg = buildConfig();
   const firmwareSource = getSelectedFirmwareSource();
-
-  if (!cfg.school_id) {
-    markFieldError('school-id');
-    return;
-  }
 
   if (activeBatchPackage && activeBatchPackage.devices.length > 0 && activeBatchDeviceIndex < 0) {
     setStatus('This batch has no remaining devices. Load a new batch or reset progress.', 'err');
@@ -1172,9 +1147,7 @@ function normalizeBatchDevice(rawDevice, index, defaults) {
 
   return {
     deviceId,
-    schoolId: rawDevice.school_id || rawDevice.schoolId || defaults.schoolId || '',
     deviceName: rawDevice.device_name || rawDevice.deviceName || rawDevice.label || `ButterFi-${index + 1}`,
-    contentPkg: rawDevice.content_pkg || rawDevice.contentPkg || defaults.contentPkg || 'k12-general',
     credential,
   };
 }
@@ -1190,20 +1163,14 @@ function parseBatchPackage(text) {
     throw new Error('Batch package must contain a non-empty devices array');
   }
 
-  const defaults = {
-    schoolId: parsed.defaults?.school_id || parsed.defaults?.schoolId || '',
-    contentPkg: parsed.defaults?.content_pkg || parsed.defaults?.contentPkg || 'k12-general',
-  };
-
   const batchId = parsed.batch_id || parsed.batchId || `batch-${Date.now()}`;
   const label = parsed.label || parsed.name || batchId;
   const firmware = parsed.firmware ? buildEmbeddedAsset(parsed.firmware, 'butterfi-xiao-sidewalk.uf2') : null;
-  const devices = parsed.devices.map((rawDevice, index) => normalizeBatchDevice(rawDevice, index, defaults));
+  const devices = parsed.devices.map((rawDevice, index) => normalizeBatchDevice(rawDevice, index));
 
   return {
     batchId,
     label,
-    defaults,
     firmware,
     devices,
     progress: loadBatchProgress(batchId),
@@ -1290,9 +1257,7 @@ function applyBatchDeviceToForm(device) {
     return;
   }
 
-  document.getElementById('school-id').value = device.schoolId || '';
   document.getElementById('device-name').value = device.deviceName || '';
-  document.getElementById('content-pkg').value = device.contentPkg || 'k12-general';
 }
 
 function renderBatchSummary() {
@@ -1439,7 +1404,6 @@ function recordBatchProvisioning(cfg) {
   const completedDevice = activeBatchPackage.devices[activeBatchDeviceIndex];
   activeBatchPackage.progress.completed[completedDevice.deviceId] = {
     provisioned_at: cfg.provisioned_at,
-    school_id: cfg.school_id,
     device_name: cfg.device_name,
   };
   saveBatchProgress();
@@ -1494,8 +1458,9 @@ function renderManualPicker() {
 
 async function pickDrive() {
   try {
-    if (!('showDirectoryPicker' in window)) {
-      simulateDriveSelect();
+    if (!('showDirectoryPicker' in window) || !navigator.serial) {
+      setStatus('This browser cannot write to the board. Open this page in Chrome or Edge on a computer.', 'err');
+      document.getElementById('progress-section').style.display = 'block';
       return;
     }
 
@@ -1520,23 +1485,6 @@ async function pickDrive() {
       setStatus('Could not access drive: ' + error.message, 'err');
     }
   }
-}
-
-function simulateDriveSelect() {
-  selectedDir = 'DEMO';
-  const list = document.getElementById('drive-list');
-  list.innerHTML = '';
-  const item = document.createElement('div');
-  item.className = 'drive-item selected';
-  item.innerHTML = `
-    <span class="drive-icon">💾</span>
-    <div>
-      <div class="drive-label">XIAO-SENSE</div>
-      <div class="drive-sub">UF2 bootloader drive - demo mode</div>
-    </div>
-  `;
-  list.appendChild(item);
-  document.getElementById('btn-flash').disabled = false;
 }
 
 // ─── Provisioning Inputs ─────────────────────────────────────────────────────
@@ -1593,9 +1541,7 @@ function buildConfig() {
   const batchDevice = getActiveBatchDevice();
 
   return {
-    school_id: document.getElementById('school-id').value.trim(),
     device_name: document.getElementById('device-name').value.trim() || 'ButterFi-Dongle',
-    content_pkg: document.getElementById('content-pkg').value,
     firmware_name: firmwareSource?.name || null,
     sidewalk_credential_name: credentialSource?.name || null,
     provisioned_at: new Date().toISOString(),
@@ -1604,40 +1550,6 @@ function buildConfig() {
     batch_id: activeBatchPackage?.batchId || null,
     batch_label: activeBatchPackage?.label || null,
     batch_device_id: batchDevice?.deviceId || null,
-  };
-}
-
-function configToJsonBytes(cfg) {
-  return utf8Encoder.encode(JSON.stringify(cfg, null, 2));
-}
-
-function buildProvisioningManifest(cfg, credentialPending) {
-  return {
-    generated_at: new Date().toISOString(),
-    firmware_name: cfg.firmware_name,
-    sidewalk_credential_name: cfg.sidewalk_credential_name,
-    sidewalk_credential_pending: credentialPending,
-    sidewalk_credential_address: credentialPending ? `0x${SIDEWALK_MFG_OFFSET.toString(16)}` : null,
-    batch: activeBatchPackage
-      ? {
-          batch_id: activeBatchPackage.batchId,
-          batch_label: activeBatchPackage.label,
-          batch_device_id: cfg.batch_device_id,
-          total_devices: activeBatchPackage.devices.length,
-          completed_devices_before_write: countBatchProvisioned(),
-        }
-      : null,
-    config: cfg,
-    notes: [
-      'The browser provisioning flow writes the selected UF2 to the XIAO bootloader drive.',
-      credentialPending
-        ? 'A Sidewalk credential package is queued to be written to mfg_storage over the runtime USB serial protocol once the board boots the new firmware.'
-        : 'No Sidewalk credential package was selected; the device will remain Sidewalk not registered.',
-      'After the UF2 flash, the browser reconnects over the ButterFi runtime serial port, writes the pending Sidewalk credential (if any), then saves school_id, device_name, and content_pkg into NVS.',
-      activeBatchPackage
-        ? 'The operator loaded a batch package and the browser tracked device progress locally.'
-        : 'The operator used manual single-device mode.',
-    ],
   };
 }
 
@@ -2044,14 +1956,6 @@ function nextRuntimeProvisionRequestId() {
   return current;
 }
 
-function buildRuntimeConfigPayload(cfg) {
-  return utf8Encoder.encode(JSON.stringify({
-    school_id: cfg.school_id,
-    device_name: cfg.device_name,
-    content_pkg: cfg.content_pkg,
-  }));
-}
-
 function setRuntimeConfigStatus(message, type = '') {
   const el = document.getElementById('runtime-config-msg');
   el.textContent = message;
@@ -2069,12 +1973,12 @@ function showRuntimeProvisioningPrompt(cfg, credentialBytes) {
   pendingRuntimeProvisioning = { cfg, credentialBytes };
   document.getElementById('runtime-config-section').style.display = 'block';
   document.getElementById('runtime-config-help').textContent = credentialBytes
-    ? `Flash complete for "${cfg.device_name}". After the board reboots into ButterFi, connect the runtime serial port to write the Sidewalk credential and save school_id, device_name, and content_pkg into NVS.`
-    : `Flash complete for "${cfg.device_name}". After the board reboots into ButterFi, connect the runtime serial port to save school_id, device_name, and content_pkg into NVS.`;
+    ? `Flash complete for "${cfg.device_name}". After the board reboots into ButterFi, connect the runtime serial port to write the Sidewalk credential.`
+    : `Flash complete for "${cfg.device_name}". After the board reboots into ButterFi, connect the runtime serial port to confirm the firmware booted.`;
 
   if (!navigator.serial) {
     document.getElementById('btn-runtime-config').disabled = true;
-    setRuntimeConfigStatus('Web Serial is not available in this browser, so runtime config cannot be saved here.', 'err');
+    setRuntimeConfigStatus('Web Serial is not available in this browser, so the device cannot be finished here. Use Chrome or Edge.', 'err');
     return;
   }
 
@@ -2344,44 +2248,24 @@ async function finishRuntimeProvisioning() {
       await waitForRuntimeFrame(session, frame => frame.frameType === USB.frameDeviceStatus, 8000);
     }
 
-    const requestId = nextRuntimeProvisionRequestId();
-    setRuntimeConfigStatus('Writing runtime config into NVS…', '');
-    await writeRuntimeFrame(session, USB.frameHostConfigSave, requestId, buildRuntimeConfigPayload(cfg));
-
-    const resultFrame = await waitForRuntimeFrame(
-      session,
-      frame => frame.requestId === requestId && (
-        frame.frameType === USB.frameDeviceConfigSaved ||
-        frame.frameType === USB.frameDeviceTransferError
-      ),
-      10000
-    );
-
-    if (resultFrame.frameType === USB.frameDeviceTransferError) {
-      const errorCode = resultFrame.payload[0] ?? 0;
-      const detail = resultFrame.payload.length > 1 ? utf8Decoder.decode(resultFrame.payload.slice(1)) : '';
-      const label = runtimeErrorCodeLabels[errorCode] || `Error ${errorCode}`;
-      throw new Error(detail ? `${label}: ${detail}` : label);
-    }
-
-    const successDetail = resultFrame.payload.length > 0 ? utf8Decoder.decode(resultFrame.payload) : 'config saved';
-    setRuntimeConfigStatus(`Runtime config saved: ${successDetail}`, 'ok');
+    // The status frame above is the proof the ButterFi firmware is running
+    // (and, after a credential write, that the board came back up).
+    setRuntimeConfigStatus('ButterFi firmware is running.', 'ok');
     setProgress(100);
     setStatus('Done!', 'ok');
-    log(`Runtime config saved over USB serial: ${successDetail}`);
+    log('Runtime serial confirmed the ButterFi firmware is running');
 
     lastProvisioningResult = {
       cfg,
       credentialWritten: Boolean(credentialBytes),
-      runtimeConfigSaved: true,
       batchResult: recordBatchProvisioning(cfg),
     };
 
     hideRuntimeProvisioningPrompt();
     setTimeout(goToDone, 400);
   } catch (error) {
-    setRuntimeConfigStatus('Runtime config failed: ' + error.message, 'err');
-    log('ERROR: runtime config failed: ' + error.message);
+    setRuntimeConfigStatus('Runtime serial step failed: ' + error.message, 'err');
+    log('ERROR: runtime serial step failed: ' + error.message);
     button.disabled = false;
   } finally {
     if (session) {
@@ -2395,29 +2279,22 @@ async function startFlash() {
   const cfg = buildConfig();
   const firmwareSource = getSelectedFirmwareSource();
   const credentialSource = getSelectedCredentialSource();
-  const configBytes = configToJsonBytes(cfg);
   flashLog = [];
 
   document.getElementById('btn-flash').disabled = true;
   document.getElementById('progress-section').style.display = 'block';
   hideRuntimeProvisioningPrompt();
 
-  log(`Flash started — ${cfg.device_name} @ ${cfg.school_id}`);
+  log(`Flash started — ${cfg.device_name}`);
   log(`Mode: ${cfg.provisioning_mode}`);
   if (cfg.batch_id) {
     log(`Batch: ${cfg.batch_id} / ${cfg.batch_device_id}`);
   }
   log(`Firmware: ${cfg.firmware_name}`);
-  log(`Content: ${cfg.content_pkg}`);
   if (credentialSource) {
     log(`Credential package: ${credentialSource.name}`);
   } else {
     log('No Sidewalk credential package selected; device will stay not registered.');
-  }
-
-  if (selectedDir === 'DEMO') {
-    await simulateFlash(cfg, firmwareSource, credentialSource);
-    return;
   }
 
   try {
@@ -2436,21 +2313,6 @@ async function startFlash() {
       credentialBytes = await resolveCredentialFlatBytes(credentialSource);
       log(`Sidewalk credential resolved (${credentialBytes.length} bytes); will be written to mfg_storage over runtime serial after reboot`);
     }
-
-    const manifestBytes = utf8Encoder.encode(
-      JSON.stringify(buildProvisioningManifest(cfg, Boolean(credentialBytes)), null, 2)
-    );
-
-    setStatus('Writing device config…', '');
-    setProgress(45);
-    await writeFileToDirectory(selectedDir, 'butterfi_config.json', configBytes, 'application/json');
-    log('Config written to drive');
-    setProgress(55);
-
-    setStatus('Writing provisioning manifest…', '');
-    await writeFileToDirectory(selectedDir, 'butterfi_provisioning_manifest.json', manifestBytes, 'application/json');
-    log('Provisioning manifest written to drive');
-    setProgress(65);
 
     setStatus('Writing provisioned UF2…', '');
     try {
@@ -2480,46 +2342,6 @@ async function startFlash() {
   }
 }
 
-async function simulateFlash(cfg, firmwareSource, credentialSource) {
-  const stages = [
-    [15, 'Connecting to bootloader…'],
-    [30, 'Preparing release UF2…'],
-    [50, 'Writing config payload…'],
-    [65, 'Writing provisioning manifest…'],
-    [80, 'Writing provisioned UF2…'],
-    [90, credentialSource ? 'Writing Sidewalk credential over runtime serial…' : 'Writing runtime config to NVS…'],
-    [95, 'Writing runtime config to NVS…'],
-    [100, 'Complete!'],
-  ];
-
-  for (const [pct, msg] of stages) {
-    setProgress(pct);
-    setStatus(msg, pct === 100 ? 'ok' : '');
-    log(msg);
-    await sleep(450 + Math.random() * 200);
-  }
-
-  log(`Firmware: ${firmwareSource?.name || 'demo-firmware.uf2'}`);
-  if (credentialSource) {
-    log(`Sidewalk credential from ${credentialSource.name} written to mfg_storage @ 0x${SIDEWALK_MFG_OFFSET.toString(16)} over runtime serial`);
-  } else {
-    log('No Sidewalk credential package selected');
-  }
-  log(`Device: ${cfg.device_name}`);
-  log(`School: ${cfg.school_id}`);
-  log(`Content: ${cfg.content_pkg}`);
-  log(`Provisioned: ${cfg.provisioned_at}`);
-
-  lastProvisioningResult = {
-    cfg,
-    credentialWritten: Boolean(credentialSource),
-    runtimeConfigSaved: true,
-    batchResult: recordBatchProvisioning(cfg),
-  };
-
-  setTimeout(goToDone, 700);
-}
-
 function goToDone() {
   stopScan();
   const result = lastProvisioningResult || {
@@ -2528,7 +2350,7 @@ function goToDone() {
     batchResult: null,
   };
 
-  let message = `"${result.cfg.device_name}" configured for ${result.cfg.school_id}. Runtime config was saved over USB serial.`;
+  let message = `"${result.cfg.device_name}" is flashed and running ButterFi.`;
 
   message += result.credentialWritten
     ? ' The Sidewalk credential was written to mfg_storage over the runtime serial protocol.'
@@ -2561,9 +2383,7 @@ function reset() {
     }
     renderBatchSummary();
   } else {
-    document.getElementById('school-id').value = '';
     document.getElementById('device-name').value = '';
-    document.getElementById('content-pkg').value = 'k12-general';
     document.getElementById('firmware-file').value = '';
     document.getElementById('sidewalk-cred-file').value = '';
   }

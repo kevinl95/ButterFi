@@ -52,7 +52,6 @@ def load_lambda(logical_id, env=None):
     defaults = {
         'CHUNK_TABLE': 'test-chunks',
         'POLICY_TABLE': '',
-        'MAX_CHUNK_BYTES': '240',
         'CHUNK_TTL_HOURS': '24',
     }
     defaults.update(env or {})

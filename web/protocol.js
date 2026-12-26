@@ -49,7 +49,6 @@ export const errorCodeLabels = {
     0x04: "Cloud fetch failed",
     0x05: "Transfer timed out",
     0x06: "Protocol mismatch",
-    0x07: "Config save failed",
 };
 
 const textEncoder = new TextEncoder();

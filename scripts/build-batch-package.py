@@ -45,30 +45,23 @@ def resolve_path(base_dir: Path, value: str) -> Path:
     return candidate
 
 
-def load_manifest_rows(manifest_path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def load_manifest_rows(manifest_path: Path) -> list[dict[str, Any]]:
     if manifest_path.suffix.lower() == ".csv":
         with manifest_path.open("r", encoding="utf-8", newline="") as handle:
-            rows = list(csv.DictReader(handle))
-        return {}, rows
+            return list(csv.DictReader(handle))
 
     parsed = json.loads(manifest_path.read_text(encoding="utf-8"))
     if isinstance(parsed, list):
-        return {}, parsed
+        return parsed
     if isinstance(parsed, dict):
         devices = parsed.get("devices")
         if not isinstance(devices, list):
             raise ValueError("JSON manifest must contain a devices array")
-        defaults = parsed.get("defaults")
-        return defaults if isinstance(defaults, dict) else {}, devices
+        return devices
     raise ValueError("manifest must be CSV, a JSON array, or a JSON object with devices")
 
 
-def normalize_device(
-    row: dict[str, Any],
-    base_dir: Path,
-    default_school_id: str | None,
-    default_content_pkg: str | None,
-) -> dict[str, Any]:
+def normalize_device(row: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     device_id = str(row.get("device_id") or row.get("deviceId") or "").strip()
     if not device_id:
         raise ValueError("each device row must include device_id")
@@ -79,21 +72,11 @@ def normalize_device(
 
     credential_path = resolve_path(base_dir, str(credential_path_value))
     device_name = str(row.get("device_name") or row.get("deviceName") or row.get("label") or device_id).strip()
-    school_id = str(row.get("school_id") or row.get("schoolId") or "").strip()
-    content_pkg = str(row.get("content_pkg") or row.get("contentPkg") or "").strip()
-
-    device: dict[str, Any] = {
+    return {
         "device_id": device_id,
         "device_name": device_name,
         "credential": encode_asset(credential_path),
     }
-
-    if school_id and school_id != (default_school_id or ""):
-        device["school_id"] = school_id
-    if content_pkg and content_pkg != (default_content_pkg or ""):
-        device["content_pkg"] = content_pkg
-
-    return device
 
 
 def build_package(args: argparse.Namespace) -> dict[str, Any]:
@@ -106,16 +89,13 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
     if not uf2_path.exists():
         raise FileNotFoundError(f"missing uf2: {uf2_path}")
 
-    manifest_defaults, rows = load_manifest_rows(manifest_path)
+    rows = load_manifest_rows(manifest_path)
     base_dir = manifest_path.parent
-
-    default_school_id = args.default_school_id or manifest_defaults.get("school_id") or manifest_defaults.get("schoolId")
-    default_content_pkg = args.default_content_pkg or manifest_defaults.get("content_pkg") or manifest_defaults.get("contentPkg")
 
     seen_device_ids: set[str] = set()
     devices = []
     for row in rows:
-        device = normalize_device(row, base_dir, default_school_id, default_content_pkg)
+        device = normalize_device(row, base_dir)
         if device["device_id"] in seen_device_ids:
             raise ValueError(f"duplicate device_id: {device['device_id']}")
         seen_device_ids.add(device["device_id"])
@@ -132,14 +112,6 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
         "devices": devices,
     }
 
-    defaults: dict[str, str] = {}
-    if default_school_id:
-        defaults["school_id"] = str(default_school_id)
-    if default_content_pkg:
-        defaults["content_pkg"] = str(default_content_pkg)
-    if defaults:
-        package["defaults"] = defaults
-
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(package, indent=2) + "\n", encoding="utf-8")
     return package
@@ -153,7 +125,7 @@ def parse_args() -> argparse.Namespace:
         required=True,
         help=(
             "Path to device manifest (.csv or .json) with device_id, device_name, "
-            "school_id, content_pkg, credential_path. credential_path should point "
+            "credential_path. credential_path should point "
             "to a raw certificate.json or a .hex/.bin credential asset, such as the "
             "output of scripts/build-sidewalk-credential.py"
         ),
@@ -161,8 +133,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", required=True, help="Path to write the batch JSON")
     parser.add_argument("--batch-id", required=True, help="Stable batch identifier used for browser-side progress tracking")
     parser.add_argument("--label", help="Operator-facing label shown in the browser")
-    parser.add_argument("--default-school-id", help="Default school_id for devices that omit it")
-    parser.add_argument("--default-content-pkg", help="Default content_pkg for devices that omit it")
     return parser.parse_args()
 
 

@@ -39,6 +39,14 @@ test("a reference with no table entry is marked unresolved", () => {
     assert.equal(anchor.dataset.ref, undefined);
 });
 
+test("only http(s) links become followable", () => {
+    const { fragment } = renderButterfiMarkup(">1[x] >2[y]\n---\n>1 JavaScript:alert(1)\n>2 http://ok.org");
+    const [bad, good] = fragment.children[0].children;
+    assert.equal(bad.href, "#");
+    assert.equal(bad.dataset.ref, undefined);
+    assert.equal(good.href, "http://ok.org");
+});
+
 test("a body rule is kept when there is no link table", () => {
     const { fragment } = renderButterfiMarkup("a\n---\nb");
     assert.deepEqual(shape(fragment), ["P", "HR", "P"]);

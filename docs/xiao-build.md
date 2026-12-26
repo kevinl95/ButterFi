@@ -1,241 +1,83 @@
-# XIAO Build
+# Building the firmware
 
-This is the verified bootstrap and build flow for the active Seeed XIAO nRF52840 Plus
-firmware target in [firmware/xiao_nrf52840](../firmware/xiao_nrf52840).
+Owners don't need this: flash the release UF2 from
+[GitHub Releases](https://github.com/kevinl95/ButterFi/releases/latest). This
+page is for changing the firmware.
 
-## What You Need
+## Exact reproduction (recommended)
 
-- Nordic nRF Connect SDK installed locally
-- the Zephyr tree inside that NCS workspace
-- a local checkout of the Nordic Sidewalk SDK
-- `cmake`, `ninja`, and `west`
-
-Start here:
-
-- nRF Connect SDK install guide: <https://docs.nordicsemi.com/bundle/ncs-latest/page/nrf/installation/install_ncs.html>
-- nRF Connect SDK manifest repository: <https://github.com/nrfconnect/sdk-nrf>
-- Sidewalk SDK repository: <https://github.com/nrfconnect/sdk-sidewalk>
-
-The checked-in helper entrypoint is [scripts/build-xiao.sh](../scripts/build-xiao.sh).
-That script activates the Nordic toolchain through [scripts/with-ncs-env.sh](../scripts/with-ncs-env.sh)
-when `NCS_ENV_JSON` is set, then builds [firmware/xiao_nrf52840](../firmware/xiao_nrf52840).
-It assumes:
-
-- `ZEPHYR_BASE` points at your Zephyr tree inside the NCS workspace
-- `SIDEWALK_BASE` points at your Sidewalk SDK checkout
-- optionally `NCS_ENV_JSON` points at Nordic's `environment.json` if you are not already inside a Toolchain Manager shell
-
-## Fresh Bootstrap
-
-If you are starting from a fresh machine or a fresh SDK install, use this order:
-
-1. Install nRF Connect SDK using Nordic's official guide.
-2. Create or locate your NCS workspace.
-3. Clone the Sidewalk SDK locally.
-4. Export the three environment variables the ButterFi build helper expects.
-5. Create the Sidewalk sibling symlink required by the current SDK layout.
-6. Run a pristine XIAO rebuild from the ButterFi repo root.
-
-For a fresh setup, the two upstream sources you actually need are:
-
-- nRF Connect SDK docs: <https://docs.nordicsemi.com/bundle/ncs-latest/page/nrf/installation/install_ncs.html>
-- Sidewalk SDK repo: <https://github.com/nrfconnect/sdk-sidewalk>
-
-The app-specific configuration you are building is mainly in:
-
-- [firmware/xiao_nrf52840/prj.conf](../firmware/xiao_nrf52840/prj.conf)
-- [firmware/xiao_nrf52840/pm_static.yml](../firmware/xiao_nrf52840/pm_static.yml)
-- [firmware/xiao_nrf52840/src/main.c](../firmware/xiao_nrf52840/src/main.c)
-- [firmware/xiao_nrf52840/src/butterfi_usb.c](../firmware/xiao_nrf52840/src/butterfi_usb.c)
-
-## Find Your Paths
-
-You need three local paths.
-
-### 1. `NCS_ENV_JSON`
-
-If you launch builds from a normal shell instead of the Toolchain Manager shell,
-point `NCS_ENV_JSON` at the toolchain's `environment.json`.
-
-Nordic's install guide documents the default NCS layout and toolchain setup:
-<https://docs.nordicsemi.com/bundle/ncs-latest/page/nrf/installation/install_ncs.html>
-
-Typical location:
+CI builds releases with [scripts/ci-build-firmware.sh](../scripts/ci-build-firmware.sh)
+inside Nordic's pinned toolchain image. It fetches the exact SDK revisions,
+builds the student profile, refuses to finish if a debug setting slipped in,
+and writes `dist/butterfi-xiao-sidewalk.uf2` plus its `.sha256`:
 
 ```bash
-~/ncs/toolchains/<toolchain-id>/environment.json
+podman run --rm -v "$PWD:/work/ButterFi:z" -w /work/ButterFi \
+  ghcr.io/nrfconnect/sdk-nrf-toolchain:v3.2.4 -c scripts/ci-build-firmware.sh
 ```
 
-If you do not know the exact toolchain id yet, this usually finds it:
+(`docker run` works the same.) The first run downloads a few GB of SDK into
+`../ncs`.
 
-```bash
-find ~/ncs/toolchains -name environment.json
-```
+## Local SDK build
 
-If you want to see how ButterFi consumes that file, check [scripts/with-ncs-env.sh](../scripts/with-ncs-env.sh).
+The firmware is validated on **nRF Connect SDK v3.2.4** with
+**sdk-sidewalk** at commit `557c920df3207604a520f76850fa8e997f76544d`
+(an add-on, not part of the NCS manifest). Other versions may build but are
+untested: crypto and registration problems only show up on a fresh board (see
+the mbedTLS heap note in `prj.sidewalk.conf`).
 
-### 2. `ZEPHYR_BASE`
+1. Install NCS v3.2.4 with Nordic's
+   [install guide](https://docs.nordicsemi.com/bundle/ncs-latest/page/nrf/installation/install_ncs.html).
+2. Clone [sdk-sidewalk](https://github.com/nrfconnect/sdk-sidewalk), check out
+   the commit above, and make it visible beside `zephyr/` (the build helper
+   requires this):
 
-This must point at the Zephyr tree inside the NCS workspace you are building
-against.
+   ```bash
+   export NCS_ENV_JSON=~/ncs/toolchains/<toolchain-id>/environment.json  # find ~/ncs/toolchains -name environment.json
+   export ZEPHYR_BASE=~/ncs/v3.2.4/zephyr
+   export SIDEWALK_BASE=~/sdk-sidewalk
+   ln -sfn "$SIDEWALK_BASE" "$(dirname "$ZEPHYR_BASE")/sidewalk"
+   ```
 
-The upstream NCS manifest repo is here:
-<https://github.com/nrfconnect/sdk-nrf>
+   `NCS_ENV_JSON` isn't needed inside a Toolchain Manager shell.
 
-Typical location:
+3. Build from the repo root with [scripts/build-xiao.sh](../scripts/build-xiao.sh):
 
-```bash
-~/ncs/<version>/zephyr
-```
+   ```bash
+   BUTTERFI_INCLUDE_SIDEWALK=ON \
+   BUTTERFI_USB_CONTROL_DEBUG=OFF \
+   BUTTERFI_EXTRA_CONF_FILE=prj.sidewalk.conf \
+   ./scripts/build-xiao.sh rebuild
+   ```
 
-### 3. `SIDEWALK_BASE`
+   Use `rebuild` whenever you change these variables. `build` reuses the
+   previous configuration and silently ignores them.
 
-This must point at your local Sidewalk SDK checkout.
+The UF2 lands in `firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.uf2`.
+Double-tap reset and copy it to the `XIAO-BOOT` drive, or use the provisioning
+page. Set `BUTTERFI_BUILD_DIR` to build elsewhere.
 
-Clone it from:
-<https://github.com/nrfconnect/sdk-sidewalk>
+## Profiles
 
-Typical location:
+| `BUTTERFI_EXTRA_CONF_FILE` | Use |
+|----------------------------|-----|
+| `prj.sidewalk.conf` | Student release: one USB port, log on the `uart0` pins |
+| `"prj.sidewalk.conf;prj.sidewalk-log.conf"` | Field debug: the Sidewalk log on a second USB port (`/dev/ttyACM1`) |
+| `prj.sidewalk-debug.conf` (with `BUTTERFI_USB_CONTROL_DEBUG=ON`) | USB protocol testing; Sidewalk start-up is skipped |
 
-```bash
-~/sdk-sidewalk
-```
+The debug profiles add a second port to the browser's device picker or skip
+Sidewalk, and one-off debug options such as `CONFIG_BT_LOG_SNIFFER_INFO` print
+the Bluetooth identity key. Reflash the release build before a dongle goes to
+anyone.
 
-## Export The Environment
+The board is touchy about some settings. These faulted it at boot in testing,
+so don't use them without a debug probe: turning the console or log off
+completely, `CONFIG_BT_SETTINGS=y`, and an mbedTLS heap above 1024.
 
-Example using the same structure that was validated during bring-up:
+## If the build fails
 
-```bash
-export NCS_ENV_JSON="$HOME/ncs/toolchains/<toolchain-id>/environment.json"
-export ZEPHYR_BASE="$HOME/ncs/<version>/zephyr"
-export SIDEWALK_BASE="$HOME/sdk-sidewalk"
-```
-
-If you already opened a shell from Nordic Toolchain Manager, you may not need
-`NCS_ENV_JSON`, but keeping it set is harmless and makes the helper script
-deterministic.
-
-## Required Sidewalk Symlink
-
-The current Sidewalk SDK revision assumes the SDK is also visible at:
-
-```bash
-$(dirname "$ZEPHYR_BASE")/sidewalk
-```
-
-If your checkout lives somewhere else, create or refresh the symlink before you
-build:
-
-```bash
-ln -sfn "$SIDEWALK_BASE" "$(dirname "$ZEPHYR_BASE")/sidewalk"
-```
-
-That sibling-path assumption is enforced by [scripts/build-xiao.sh](../scripts/build-xiao.sh).
-
-## Build Commands
-
-From the ButterFi repo root:
-
-```bash
-./scripts/build-xiao.sh configure
-./scripts/build-xiao.sh build
-```
-
-For a clean end-to-end rebuild:
-
-```bash
-./scripts/build-xiao.sh rebuild
-```
-
-The plain commands above build the base USB runtime. The canonical Sidewalk
-profiles are:
-
-- release runtime: [firmware/xiao_nrf52840/prj.sidewalk.conf](../firmware/xiao_nrf52840/prj.sidewalk.conf)
-- USB control debug runtime: [firmware/xiao_nrf52840/prj.sidewalk-debug.conf](../firmware/xiao_nrf52840/prj.sidewalk-debug.conf)
-
-Build the validated non-debug Sidewalk runtime with:
-
-```bash
-BUTTERFI_USB_CONTROL_DEBUG=OFF \
-BUTTERFI_INCLUDE_SIDEWALK=ON \
-BUTTERFI_EXTRA_CONF_FILE=prj.sidewalk.conf \
-./scripts/build-xiao.sh rebuild
-```
-
-Build the Sidewalk USB-control debug runtime with:
-
-```bash
-BUTTERFI_USB_CONTROL_DEBUG=ON \
-BUTTERFI_INCLUDE_SIDEWALK=ON \
-BUTTERFI_EXTRA_CONF_FILE=prj.sidewalk-debug.conf \
-./scripts/build-xiao.sh rebuild
-```
-
-The exact helper implementation is in [scripts/build-xiao.sh](../scripts/build-xiao.sh).
-
-The helper defaults are:
-
-- board: `xiao_ble`
-- app dir: `firmware/xiao_nrf52840`
-- build dir: `firmware/xiao_nrf52840/build`
-
-You can override them if needed:
-
-```bash
-BUTTERFI_BOARD=xiao_ble \
-BUTTERFI_APP=/absolute/path/to/firmware/xiao_nrf52840 \
-BUTTERFI_BUILD_DIR=/absolute/path/to/build \
-./scripts/build-xiao.sh configure
-```
-
-## Output Artifacts
-
-Successful builds place artifacts under:
-
-```bash
-firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/
-```
-
-The files you usually care about are:
-
-- [firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.uf2](../firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.uf2)
-- [firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.hex](../firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.hex)
-- [firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.bin](../firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.bin)
-- [firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.elf](../firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.elf)
-- [firmware/xiao_nrf52840/build/merged.hex](../firmware/xiao_nrf52840/build/merged.hex)
-
-The latest verified rebuild produced all of those artifacts successfully.
-
-## Flashing Notes
-
-For the XIAO UF2 bootloader flow, [firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.uf2](../firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.uf2)
-is the most convenient artifact.
-Put the board into UF2 bootloader mode and copy that file onto the mounted UF2
-drive.
-
-If you are using a different flashing workflow, use
-[firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.hex](../firmware/xiao_nrf52840/build/xiao_nrf52840/zephyr/zephyr.hex)
-or [firmware/xiao_nrf52840/build/merged.hex](../firmware/xiao_nrf52840/build/merged.hex)
-as appropriate for your tool.
-
-## Sanity Checks
-
-If a fresh setup fails, check these first:
-
-1. `ZEPHYR_BASE` is set and points at a real Zephyr tree.
-2. `SIDEWALK_BASE` is set and points at a real Sidewalk checkout.
-3. `$(dirname "$ZEPHYR_BASE")/sidewalk` exists, even if it is only a symlink.
-4. `NCS_ENV_JSON` points at a real `environment.json` when building outside Toolchain Manager.
-5. You are running the helper from the ButterFi repo root.
-
-If you have not installed the SDKs yet, use these upstream sources instead of any local-machine path examples:
-
-- nRF Connect SDK install docs: <https://docs.nordicsemi.com/bundle/ncs-latest/page/nrf/installation/install_ncs.html>
-- nRF Connect SDK source manifest: <https://github.com/nrfconnect/sdk-nrf>
-- Sidewalk SDK source: <https://github.com/nrfconnect/sdk-sidewalk>
-
-## Related Docs
-
-- The runtime protocol shared by firmware, browser, and cloud is in [docs/shared-protocol.md](shared-protocol.md).
-- XIAO-specific integration notes are in [docs/xiao-integration-notes.md](xiao-integration-notes.md).
-- The repo-level overview is in [README.md](../README.md).
+1. `ZEPHYR_BASE` and `SIDEWALK_BASE` point at real trees.
+2. `$(dirname "$ZEPHYR_BASE")/sidewalk` exists (the symlink above).
+3. `NCS_ENV_JSON` points at a real `environment.json` (outside Toolchain Manager).
+4. You ran the helper from the repo root, with `rebuild`.

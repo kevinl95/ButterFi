@@ -1,7 +1,7 @@
 # ButterFi Shared Protocol
 
-This is the wire protocol shared by the cloud stack, the ButterFi firmware, and
-the Chrome Web Serial app — the authoritative reference for all three.
+The wire protocol shared by the cloud stack, the firmware and the browser
+pages. This file is the reference for all three.
 
 ## Scope and Limits
 
@@ -19,7 +19,7 @@ All device-to-cloud frames use this header:
 
 | Byte | Field | Notes |
 |------|-------|-------|
-| 0 | Message type | `0x01=query`, `0x02=resend`, `0x03=ack` |
+| 0 | Message type | `0x01=query`, `0x02=resend` |
 | 1 | Request ID | Rolling `0-255` request identifier |
 | 2..N | Payload | Type-specific payload |
 
@@ -37,13 +37,6 @@ All device-to-cloud frames use this header:
 - Semantics: request the cloud to resume sending chunks from that index. A
   resend from index N also asserts that the host already holds chunks
   `0..N-1`.
-
-#### Ack Frame
-
-- Message type: `0x03`
-- Payload length: exactly 1 byte
-- Payload byte 0: last received chunk index
-- Semantics: informational only, not a transport guarantee
 
 ### Cloud to Device
 
@@ -73,8 +66,8 @@ frame `0x83`).
 
 ## USB Serial Frames
 
-USB serial uses a separate frame layer so the browser can recover from partial
-reads and resynchronize without relying on line-oriented text parsing.
+USB serial uses its own frame layer, so the browser can recover from partial
+reads and resynchronize.
 
 ### Frame Layout
 
@@ -100,7 +93,7 @@ reads and resynchronize without relying on line-oriented text parsing.
 | `0x03` | Host cancel request | Empty |
 | `0x04` | Host ping | Optional opaque payload |
 | `0x05` | Host status request | Empty |
-| `0x06` | Host config save | UTF-8 JSON object containing `school_id`, `device_name`, and `content_pkg` |
+| `0x06` | *(retired)* | Was "host config save"; never used. Don't reuse. |
 | `0x07` | Host mfg write | Chunked write of the Sidewalk manufacturing page into `mfg_storage`. See below. |
 
 ### Device to Browser Frame Types
@@ -114,23 +107,8 @@ reads and resynchronize without relying on line-oriented text parsing.
 | `0x85` | Transfer error | Error code + UTF-8 message |
 | `0x86` | Pong | Optional opaque payload |
 | `0x87` | Debug text | UTF-8 debug message |
-| `0x88` | Config saved | Optional UTF-8 success message |
+| `0x88` | *(retired)* | Was "config saved". Don't reuse. |
 | `0x89` | Mfg write ok | Optional UTF-8 success message. Device reboots immediately after sending this. |
-
-### Host Config Save Payload
-
-The browser provisioner sends a UTF-8 JSON object in frame type `0x06` after the
-UF2 flash completes and the runtime firmware has rebooted.
-
-```json
-{
-  "school_id": "BOULDER-HS-01",
-  "device_name": "Room 204 / Student 01",
-  "content_pkg": "k12-general"
-}
-```
-
-The firmware parses this object and persists the values into NVS.
 
 ### Host Mfg Write Payload
 
@@ -155,8 +133,8 @@ restarted). The device responds `0x82` (uplink accepted) after each
 non-final chunk, and either `0x89` (mfg write ok) or `0x85` (transfer error,
 code `0x08` on flash failure) after the final chunk. On success the device
 reboots immediately after sending `0x89` so Sidewalk re-reads the
-manufacturing page at boot; the browser must reconnect afterward for any
-further runtime serial steps (such as `0x06` config save).
+manufacturing page at boot; the browser reconnects afterward and waits for a
+`0x81` status frame to confirm the board came back up.
 
 ### Device Status Payload
 
@@ -185,13 +163,11 @@ Error code registry:
 - `0x04`: cloud fetch failed
 - `0x05`: transfer timed out
 - `0x06`: protocol mismatch
-- `0x07`: config save failed
+- `0x07`: *(retired: was config save failed)*
 - `0x08`: mfg write failed
 
 ## Implementation Notes
 
-- Firmware should forward `0x81` Sidewalk chunks to the browser as USB frame type
-  `0x83` without rewriting the chunk body.
 - The browser drives the transfer: it shows progress from `chunk index` and
   `total chunks`, asks for the next missing chunk (`0x02`) whenever the stream
   stalls, and treats the transfer as complete once it holds every chunk. The
@@ -216,10 +192,5 @@ Error code registry:
   not active" is expected and ignored.
 - The device rejects a second active host query while one request is in
   flight.
-- If the browser disconnects and reconnects, the device should emit a status
-  frame immediately after the serial session is re-established.
-- The browser provisioner uses frame `0x06` after flashing to persist the
-  classroom config into NVS over the runtime CDC ACM interface.
-- The browser provisioner uses frame `0x07` after flashing, before `0x06`, to
-  write the Sidewalk manufacturing page. This causes a device reboot, so the
-  browser reconnects before sending `0x06`.
+- When the browser opens the serial port (DTR goes high), the device sends a
+  status frame at once.

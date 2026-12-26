@@ -10,18 +10,6 @@ Parameters:
     Default: ButterFiDestination
     Description: Name for the Sidewalk device destination
 
-  MaxChunkBytes:
-    Type: Number
-    Default: 240
-    Description: >
-      Max payload bytes per downlink chunk. Sidewalk FSK supports 250 bytes,
-      but we reserve 10 bytes for chunk headers (sequence number, total chunks, flags).
-
-  ScraperTimeoutSeconds:
-    Type: Number
-    Default: 30
-    Description: Timeout for the scraper Lambda
-
   ChunkTTLHours:
     Type: Number
     Default: 2
@@ -465,12 +453,11 @@ Resources:
           Parses the query (URL or text search) and enqueues a scrape job.
           
           Uplink payload format (binary):
-            byte 0:    message type (0x01 = query, 0x02 = chunk request, 0x03 = ack)
+            byte 0:    message type (0x01 = query, 0x02 = chunk request)
             byte 1:    request ID (rolling 0-255, used to correlate response chunks)
             byte 2..N: payload
               - type 0x01: query string (URL or search terms)
               - type 0x02: next needed chunk index as 1 byte
-              - type 0x03: last received chunk index as 1 byte
           """
           import json
           import os
@@ -523,7 +510,7 @@ Resources:
                       print('Query payload missing')
                       return {'statusCode': 400}
                   query = body.decode('utf-8', errors='replace')
-              elif msg_type in (0x02, 0x03):
+              elif msg_type == 0x02:
                   if len(body) != 1:
                       print(f'Invalid control payload length for type {msg_type:#x}: {len(body)}')
                       return {'statusCode': 400}
@@ -533,7 +520,7 @@ Resources:
                   # Privacy: never log the query/URL text. The query is a child's
                   # browsing activity; log only non-content metadata for debugging.
                   print(f'device={device_id} type={msg_type:#x} req={request_id} qlen={len(query)}')
-              elif msg_type in (0x02, 0x03):
+              elif msg_type == 0x02:
                   print(f'device={device_id} type={msg_type:#x} req={request_id} value={control_value}')
               else:
                   print(f'device={device_id} type={msg_type:#x} req={request_id}')
@@ -562,10 +549,6 @@ Resources:
                           'startIdx': control_value
                       })
                   )
-                  return {'statusCode': 200}
-
-              elif msg_type == 0x03:  # ACK
-                  print(f'ACK from {device_id} for chunk {control_value}')
                   return {'statusCode': 200}
 
               return {'statusCode': 400, 'body': 'Unknown message type'}
@@ -605,7 +588,9 @@ Resources:
       Runtime: python3.12
       Handler: index.handler
       Role: !GetAtt ScraperLambdaRole.Arn
-      Timeout: !Ref ScraperTimeoutSeconds
+      # Must stay under ScrapeQueue's 60 s VisibilityTimeout (AWS rejects the
+      # event source mapping otherwise); browse.js waits ~30 s for chunk 0.
+      Timeout: 30
       # 512 MB buys twice the CPU of 256 MB (Lambda scales CPU with memory),
       # which brotli-11 on a long page needs to stay well inside the timeout.
       MemorySize: 512
@@ -615,7 +600,6 @@ Resources:
         Variables:
           CHUNK_TABLE: !Ref ChunkTable
           POLICY_TABLE: !Ref PolicyTable
-          MAX_CHUNK_BYTES: !Ref MaxChunkBytes
           CHUNK_TTL_HOURS: !Ref ChunkTTLHours
       Code:
         ZipFile: |
@@ -686,6 +670,9 @@ Resources:
 
           class FetchBlocked(Exception):
               """A safety check refused this fetch. str() is a user-facing reason."""
+
+
+          SITE_NOT_FOUND = 'that site could not be found'
 
 
           def _skip_dns_name(resp, offset):
@@ -772,7 +759,7 @@ Resources:
                   raise FetchBlocked('the safety filter could not be reached, so '
                                      'nothing was fetched. Try again in a minute')
               if not ips:
-                  raise FetchBlocked('that site could not be found')
+                  raise FetchBlocked(SITE_NOT_FOUND)
               if '0.0.0.0' in ips:  # Cloudflare for Families' answer for a blocked site
                   raise FetchBlocked('that site is blocked by the safety filter')
               for ip in ips:
@@ -824,11 +811,11 @@ Resources:
 
           CHUNK_TABLE = os.environ['CHUNK_TABLE']
           POLICY_TABLE = os.environ.get('POLICY_TABLE', '')
-          MAX_CHUNK = int(os.environ['MAX_CHUNK_BYTES'])
           CHUNK_TTL = int(os.environ['CHUNK_TTL_HOURS'])
 
-          # Overhead: type(1) + requestId(1) + chunkIdx(1) + totalChunks(1) = 4 bytes
-          TEXT_CHUNK_SIZE = MAX_CHUNK - 4
+          # 240-byte downlinks (Sidewalk BLE caps a message at 255) minus the
+          # 4-byte header: type(1) + requestId(1) + chunkIdx(1) + totalChunks(1).
+          TEXT_CHUNK_SIZE = 240 - 4
 
 
           def unwrap_ddg_redirect(url):
@@ -893,7 +880,9 @@ Resources:
                       # Tags whose content we discard entirely
                       self.skip_tags = {'script', 'style', 'nav', 'footer',
                                         'header', 'noscript', 'svg', 'form',
-                                        'iframe', 'object', 'embed'}
+                                        'iframe', 'object'}
+                      # Not 'embed': it is a void element (no end tag), so
+                      # skipping it would hide everything after it.
 
                   def _flush_line(self):
                       line = self.current_line.strip()
@@ -911,8 +900,6 @@ Resources:
                           return
 
                       if self.skip:
-                          if tag in self.skip_tags:
-                              self.skip_depth += 1
                           return
 
                       self.tag_stack.append(tag)
@@ -925,8 +912,9 @@ Resources:
 
                       elif tag == 'a' and 'href' in attrs_dict:
                           href = attrs_dict['href']
-                          # Skip fragment-only and javascript links
-                          if href and not href.startswith('#') and not href.startswith('javascript:'):
+                          # Skip fragment-only links (javascript:, mailto: etc.
+                          # are dropped below, once the URL is resolved)
+                          if href and not href.startswith('#'):
                               self.in_link = True
                               self.link_text = ''
                               self.link_href = href
@@ -936,6 +924,10 @@ Resources:
                                   self.link_href = urljoin(source_url, href)
                               # Unwrap DuckDuckGo tracking redirects to the real URL
                               self.link_href = unwrap_ddg_redirect(self.link_href)
+                              # Only web pages can be opened; a mailto: or
+                              # JavaScript: link stays as plain text.
+                              if not self.link_href.lower().startswith(('http://', 'https://')):
+                                  self.in_link = False
 
                       elif tag == 'br':
                           self._flush_line()
@@ -1281,10 +1273,8 @@ Resources:
 
 
           def search(query):
-              """DuckDuckGo Lite search with challenge handling -> ButterFi markup."""
-              allowed, reason = is_safe_fetch_url(SEARCH_URL)
-              if not allowed:
-                  return f'Search is unavailable ({reason}).'
+              """DuckDuckGo Lite search with challenge handling -> ButterFi markup.
+              The fetch itself enforces the safety filter (pinned connection)."""
               try:
                   status, final_url, html = _fetch(
                       SEARCH_URL + urllib.request.quote(query), timeout=15)
@@ -1303,6 +1293,8 @@ Resources:
                       return (f'(Search shortened to: {short})\n\n'
                               + html_to_butterfi(html, source_url=final_url))
                   return html_to_butterfi(html, source_url=final_url)
+              except FetchBlocked as e:
+                  return f'Search failed: {e}.'  # its message already says what to do
               except Exception as e:
                   return f'Search failed: {str(e)}. Try again in a minute.'
 
@@ -1310,10 +1302,12 @@ Resources:
           def fetch_and_extract(query):
               """Fetch URL or search, return ButterFi markup."""
               q = query.strip()
+              guessed = False  # True when a bare word like "cnn.com" is tried as a site
               if q.startswith('http://') or q.startswith('https://'):
                   url = unwrap_ddg_redirect(q)  # a DDG /l/ wrapper -> real page
               elif ' ' not in q and BARE_DOMAIN.match(q):
                   url = 'https://' + q  # bare domain -> fetch, don't search
+                  guessed = True
               else:
                   # DuckDuckGo's /html route now falls back to a generic landing
                   # page for this scraper UA; /lite still returns actual results.
@@ -1326,6 +1320,8 @@ Resources:
               # and re-check every redirect (via the opener in _fetch).
               allowed, reason = is_safe_fetch_url(url)
               if not allowed:
+                  if guessed and reason == SITE_NOT_FOUND:
+                      return search(q)  # "node.js" looks like a site name but isn't one
                   return f'Cannot open that address ({reason}).'
 
               # School content policy — applies to user-navigable pages.
@@ -1340,24 +1336,6 @@ Resources:
                   return f'Cannot open that address ({e}).'
               except Exception as e:
                   return f'Error fetching content: {str(e)}'
-
-
-          def chunk_text(text, max_bytes):
-              """Split text into UTF-8 byte chunks, respecting character boundaries."""
-              encoded = text.encode('utf-8')
-              chunks = []
-              offset = 0
-              while offset < len(encoded):
-                  end = offset + max_bytes
-                  if end >= len(encoded):
-                      chunks.append(encoded[offset:])
-                  else:
-                      # Back up to avoid splitting a multi-byte UTF-8 character
-                      while end > offset and (encoded[end] & 0xC0) == 0x80:
-                          end -= 1
-                      chunks.append(encoded[offset:end])
-                  offset = end
-              return chunks
 
 
           # Response payload format (byte 0): 0x00 = plain UTF-8, 0x01 = gzip,
@@ -1684,29 +1662,26 @@ Resources:
 
               table = dynamodb.Table(CHUNK_TABLE)
 
-              # Query chunks for this device + request
+              # Read only the next RESEND_BATCH chunks from the requested index
+              # (keys sort as "NNN#IIII"); the browser asks again from its first
+              # missing chunk when they stop.
               response = table.query(
-                  KeyConditionExpression='deviceId = :did AND begins_with(chunkKey, :prefix)',
+                  KeyConditionExpression='deviceId = :did AND chunkKey BETWEEN :lo AND :hi',
                   ExpressionAttributeValues={
                       ':did': device_id,
-                      ':prefix': f'{request_id:03d}#'
+                      ':lo': f'{request_id:03d}#{start_idx:04d}',
+                      ':hi': f'{request_id:03d}#{start_idx + RESEND_BATCH - 1:04d}',
                   }
               )
+              batch = response.get('Items', [])
 
-              items = sorted(response.get('Items', []), key=lambda x: x['chunkKey'])
-
-              if not items:
-                  print(f'No chunks found for {device_id} req={request_id}')
+              if not batch:
+                  print(f'No chunks found for {device_id} req={request_id} from={start_idx}')
                   return {'statusCode': 404}
 
-              total = int(items[0].get('total', len(items)))  # DynamoDB numbers read as Decimal
-
-              # Send the next RESEND_BATCH chunks from the requested index; the
-              # browser asks again from its first missing chunk when they stop.
+              total = int(batch[0]['total'])  # DynamoDB numbers read as Decimal
               sent = 0
-              batch = [it for it in items
-                       if int(it['chunkKey'].split('#')[1]) >= start_idx][:RESEND_BATCH]
-              seqs = reserve_seqs(table, device_id, len(batch)) if batch else []
+              seqs = reserve_seqs(table, device_id, len(batch))
               deadline = time.monotonic() + RETRY_BUDGET_S
 
               for item, seq in zip(batch, seqs):

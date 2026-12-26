@@ -307,21 +307,6 @@ int butterfi_usb_send_debug_text(const char *message)
                       0);
 }
 
-int butterfi_usb_send_config_saved(uint8_t request_id, const char *message)
-{
-    size_t message_len = 0;
-
-    if (message != NULL) {
-        message_len = strnlen(message, BUTTERFI_USB_MAX_PAYLOAD);
-    }
-
-    return send_frame(BUTTERFI_USB_FRAME_DEVICE_CONFIG_SAVED,
-                      request_id,
-                      (const uint8_t *)message,
-                      (uint16_t)message_len,
-                      0);
-}
-
 int butterfi_usb_send_mfg_write_ok(uint8_t request_id, const char *message)
 {
     size_t message_len = 0;

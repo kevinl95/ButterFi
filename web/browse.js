@@ -406,7 +406,7 @@ device.addEventListener("status", (event) => {
 let pullTimer = null;
 let lastReceived = -1;  // -1: first tick after a start or resume — ask right away
 // Ticks are 2.5s. If chunk 0 hasn't come after 30 s online (the scraper alone
-// can take most of ScraperTimeoutSeconds), the query or chunk 0 was most likely
+// can take most of its 30 s timeout), the query or chunk 0 was most likely
 // lost: Sidewalk downlinks are best effort, and an idle link drops and
 // reconnects every ~30 s. Send the query again, at most twice, then stop.
 const FIRST_CHUNK_RETRY_TICKS = 12;
