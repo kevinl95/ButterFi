@@ -115,6 +115,7 @@ static volatile uint8_t boot_fingerprint_ticks = 40;
  * advertising the wrong SCA to the gateway — plus the resolved build flags so
  * a Sidewalk-free build can't masquerade as a live one. */
 static char boot_info[80];
+static int mfg_apply_result;   /* boot summary: 0 none pending, >0 bytes written, <0 error */
 static int boot_info_emits_remaining = 20;
 
 /* Last Sidewalk status line ("SID state=… reg=… time=…"), re-emitted next to
@@ -140,11 +141,11 @@ static void populate_boot_info(void)
      * sticking (the settings wipe would then re-run each boot). gen=err means
      * NVS did not mount. */
     (void)snprintk(boot_info, sizeof(boot_info),
-                   "BOOT lfclk=%s,%s SW=%d DBG=%d gen=%s%u",
+                   "BOOT lfclk=%s,%s SW=%d DBG=%d gen=%s%u mfg=%d",
                    src_str, running ? "run" : "STOPPED",
                    (int)BUTTERFI_INCLUDE_SIDEWALK,
                    (int)BUTTERFI_USB_CONTROL_DEBUG,
-                   (gen_ret == 0) ? "" : "err", (gen_ret == 0) ? maint_gen : 0);
+                   (gen_ret == 0) ? "" : "err", (gen_ret == 0) ? maint_gen : 0, mfg_apply_result);
 }
 
 static void set_usb_diag_led(uint8_t *slot)
@@ -221,8 +222,9 @@ K_SEM_DEFINE(sidewalk_event_sem, 0, 1);
 /* Manufacturing-page (Sidewalk credential) write buffer. The UF2 bootloader
  * on this hardware only accepts writes to its single known app region, so
  * mfg_storage cannot be provisioned by merging it into a UF2 (see
- * docs/hardware-validation-checklist.md). Instead the browser writes it here
- * over the already-running USB runtime protocol. */
+ * docs/hardware-validation-checklist.md). Instead the browser sends it over the
+ * running USB protocol; it is parked in NVS and written at the next boot
+ * (apply_pending_mfg). */
 static uint8_t mfg_write_buffer[PM_MFG_STORAGE_SIZE];
 static uint16_t mfg_write_received_len;
 
@@ -241,8 +243,44 @@ static int write_mfg_storage(const uint8_t *data, size_t len)
         rc = flash_area_write(fa, 0, data, len);
     }
 
+    for (size_t off = 0; rc == 0 && off < len; off += 64) {
+        uint8_t check[64];
+        size_t n = MIN(sizeof(check), len - off);
+
+        rc = flash_area_read(fa, off, check, n);
+        if (rc == 0 && memcmp(check, &data[off], n) != 0) {
+            rc = -EIO;
+        }
+    }
+
     flash_area_close(fa);
     return rc;
+}
+
+/* Copy a credential parked by the USB mfg write into mfg_storage. Must run
+ * before sidewalk_init(): Sidewalk write-protects mfg_storage (fprotect) until
+ * the next reset, and erasing it after that faults the CPU. The parked copy is
+ * dropped only after a verified write, so an interrupted write retries. */
+static void apply_pending_mfg(void)
+{
+    ssize_t len = butterfi_config_read_pending_mfg(mfg_write_buffer,
+                                                   sizeof(mfg_write_buffer));
+    int rc;
+
+    if (len <= 0) {
+        mfg_apply_result = (len == -ENOENT) ? 0 : (int)len;
+        return;
+    }
+
+    rc = write_mfg_storage(mfg_write_buffer, len);
+    mfg_apply_result = (rc == 0) ? (int)len : rc;
+    if (rc != 0) {
+        LOG_ERR("Credential write to mfg_storage failed (%d); retrying next boot", rc);
+        return;
+    }
+
+    (void)butterfi_config_clear_pending_mfg();
+    LOG_INF("Sidewalk credential written to mfg_storage (%d bytes)", (int)len);
 }
 #endif
 
@@ -448,15 +486,17 @@ static void handle_host_frame(uint8_t frame_type,
 
         mfg_write_received_len = 0;
 
-        if (write_mfg_storage(mfg_write_buffer, total_len) != 0) {
+        /* mfg_storage is write-protected while Sidewalk runs; park the
+         * credential and let apply_pending_mfg() write it after the reboot. */
+        if (butterfi_config_save_pending_mfg(mfg_write_buffer, total_len) != 0) {
             (void)butterfi_usb_send_transfer_error(request_id,
                                                    BUTTERFI_USB_ERROR_MFG_WRITE_FAILED,
-                                                   "flash write failed");
+                                                   "could not save credential");
             break;
         }
 
-        (void)butterfi_usb_send_mfg_write_ok(request_id, "mfg storage written");
-        LOG_INF("Sidewalk mfg_storage written (%u bytes); rebooting", total_len);
+        (void)butterfi_usb_send_mfg_write_ok(request_id, "credential saved; rebooting");
+        LOG_INF("Credential saved (%u bytes); rebooting to apply", total_len);
         /* USB TX is asynchronous (drains from a ring buffer via UART IRQ),
          * so give the ok frame above time to actually go out over the wire
          * before resetting - otherwise the host never sees it. */
@@ -1166,6 +1206,8 @@ int main(void)
     }
 
 #if BUTTERFI_INCLUDE_SIDEWALK
+    apply_pending_mfg();
+
     /* One-time maintenance: earlier firmware mounted butterfi_config's NVS on
      * the DTS storage_partition, which physically overlaps settings_storage
      * (where the Sidewalk stack persists its registration/time-sync key

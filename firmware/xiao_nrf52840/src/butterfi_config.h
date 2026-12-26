@@ -1,8 +1,8 @@
 /*
  * butterfi_config.h
  *
- * ButterFi's own small NVS store (the butterfi_storage partition). Today it
- * holds only the one-time-maintenance generation marker.
+ * ButterFi's own small NVS store (the butterfi_storage partition): the
+ * one-time-maintenance generation marker and a pending Sidewalk credential.
  */
 
 #ifndef BUTTERFI_CONFIG_H
@@ -14,6 +14,7 @@
  * provisioned settings (never used); don't reuse them, old boards may still
  * carry those records. */
 #define NVS_ID_MAINT_GEN     5   /* u32: one-time-maintenance generation */
+#define NVS_ID_PENDING_MFG   6   /* Sidewalk credential to copy into mfg_storage at next boot */
 
 /**
  * Mount the ButterFi NVS store. Returns 0 on success.
@@ -32,5 +33,15 @@ void butterfi_config_clear(void);
  */
 int butterfi_config_get_maint_gen(uint32_t *gen);
 int butterfi_config_set_maint_gen(uint32_t gen);
+
+/**
+ * Pending Sidewalk credential. Sidewalk write-protects mfg_storage at start-up
+ * until the next reset, so a credential sent over USB is parked here and
+ * copied into mfg_storage early in the next boot. save returns 0 on success;
+ * read returns the length, or -ENOENT if none is pending.
+ */
+int butterfi_config_save_pending_mfg(const uint8_t *data, size_t len);
+ssize_t butterfi_config_read_pending_mfg(uint8_t *buf, size_t cap);
+int butterfi_config_clear_pending_mfg(void);
 
 #endif /* BUTTERFI_CONFIG_H */

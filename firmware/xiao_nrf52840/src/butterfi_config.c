@@ -103,3 +103,37 @@ int butterfi_config_set_maint_gen(uint32_t gen)
     ret = nvs_write(&fs, NVS_ID_MAINT_GEN, &gen, sizeof(gen));
     return (ret < 0) ? ret : 0;
 }
+
+int butterfi_config_save_pending_mfg(const uint8_t *data, size_t len)
+{
+    ssize_t ret;
+
+    if (!nvs_ready) {
+        return -EIO;
+    }
+
+    ret = nvs_write(&fs, NVS_ID_PENDING_MFG, data, len);
+    return (ret < 0) ? (int)ret : 0;
+}
+
+ssize_t butterfi_config_read_pending_mfg(uint8_t *buf, size_t cap)
+{
+    if (!nvs_ready) {
+        return -EIO;
+    }
+
+    /* nvs_read rejects (-EINVAL) any read longer than a sector minus two
+     * 8-byte ATEs; nvs_write's limit is smaller still, so this cap loses
+     * nothing. */
+    cap = MIN(cap, fs.sector_size - 2 * 8U);
+    return nvs_read(&fs, NVS_ID_PENDING_MFG, buf, cap);
+}
+
+int butterfi_config_clear_pending_mfg(void)
+{
+    if (!nvs_ready) {
+        return -EIO;
+    }
+
+    return nvs_delete(&fs, NVS_ID_PENDING_MFG);
+}

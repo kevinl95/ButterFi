@@ -6,8 +6,8 @@ app:
   address: 0x27000
   size: 0xC1000
 
-# Dedicated NVS store for ButterFi's own state (today only the
-# one-time-maintenance marker). MUST be separate from settings_storage: the Sidewalk stack
+# Dedicated NVS store for ButterFi's own state (the
+# one-time-maintenance marker and a pending credential). MUST be separate from settings_storage: the Sidewalk stack
 # persists its registration/time-sync key store in settings_storage via
 # CONFIG_SETTINGS_NVS, and butterfi_config.c mounts its own NVS instance.
 # Previously butterfi_config used the DTS `storage_partition` (0xEC000), which

@@ -108,7 +108,7 @@ reads and resynchronize.
 | `0x86` | Pong | Optional opaque payload |
 | `0x87` | Debug text | UTF-8 debug message |
 | `0x88` | *(retired)* | Was "config saved". Don't reuse. |
-| `0x89` | Mfg write ok | Optional UTF-8 success message. Device reboots immediately after sending this. |
+| `0x89` | Mfg write ok | Optional UTF-8 success message. The credential is saved; the device reboots immediately and writes it to `mfg_storage` during that boot. |
 
 ### Host Mfg Write Payload
 
@@ -131,10 +131,15 @@ Chunks must arrive in order starting at offset 0 (a chunk with `offset == 0`
 resets any previously buffered chunk state, so a failed upload can simply be
 restarted). The device responds `0x82` (uplink accepted) after each
 non-final chunk, and either `0x89` (mfg write ok) or `0x85` (transfer error,
-code `0x08` on flash failure) after the final chunk. On success the device
-reboots immediately after sending `0x89` so Sidewalk re-reads the
-manufacturing page at boot; the browser reconnects afterward and waits for a
-`0x81` status frame to confirm the board came back up.
+code `0x08` if the credential could not be saved) after the final chunk.
+
+Sidewalk write-protects `mfg_storage` at start-up until the next reset, so the
+device can't write it while running. Instead it saves the credential in its own
+NVS store, sends `0x89`, and reboots. Early in the next boot, before Sidewalk
+starts, it copies the credential into `mfg_storage`, reads it back, and only
+then deletes the saved copy (an interrupted write retries on the following
+boot). The browser reconnects after the reboot and waits for a `0x81` status
+frame to confirm the board came back up.
 
 ### Device Status Payload
 

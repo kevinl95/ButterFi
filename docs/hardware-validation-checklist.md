@@ -99,6 +99,9 @@ These cost days to find. The settings themselves are explained in comments in
   a board that has already imported its keys.
 - **The UF2 bootloader can't write `mfg_storage`.** It ignores blocks outside
   the app area, which is why the credential goes over USB after boot.
+- **Sidewalk write-protects `mfg_storage` once it starts.** Erasing it after
+  that faults the CPU and the board halts with USB still enumerated. The
+  firmware saves a USB-sent credential and writes it early in the next boot.
 - **Some settings fault this board at boot:** turning the console or log off,
   `CONFIG_BT_SETTINGS=y`, an mbedTLS heap of 4096 or more.
 - **Every downlink needs a fresh Sidewalk sequence number.** The device silently
