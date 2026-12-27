@@ -39,7 +39,9 @@
 #include <sid_api.h>
 #include <sid_error.h>
 #include <sid_pal_common_ifc.h>
-#include <sid_pal_ble_adapter_ifc.h>
+#include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/hci.h>
+#include <zephyr/sys/byteorder.h>
 #include <app_ble_config.h>
 #include <sid_ble_config_ifc.h>
 #endif
@@ -968,32 +970,45 @@ static int sidewalk_init(void)
     return 0;
 }
 
+/* bt_conn_foreach holds a reference, so a disconnect can't free conn mid-read.
+ * (Sidewalk's own get_rssi() takes none.) */
+static void read_conn_rssi(struct bt_conn *conn, void *data)
+{
+    struct bt_hci_cp_read_rssi *cp;
+    struct net_buf *buf, *rsp = NULL;
+    uint16_t handle;
+
+    if (bt_hci_get_conn_handle(conn, &handle) != 0) {
+        return;
+    }
+    buf = bt_hci_cmd_alloc(K_FOREVER);
+    if (buf == NULL) {
+        return;
+    }
+    cp = net_buf_add(buf, sizeof(*cp));
+    cp->handle = sys_cpu_to_le16(handle);
+    if (bt_hci_cmd_send_sync(BT_HCI_OP_READ_RSSI, buf, &rsp) == 0) {
+        *(int8_t *)data = ((struct bt_hci_rp_read_rssi *)rsp->data)->rssi;
+        net_buf_unref(rsp);
+    }
+}
+
 /* Sample the gateway's signal once a second, for the status frame. Runs on the
  * main thread: the HCI read blocks, and the USB thread's stack is too small. */
 static void sample_link_rssi(void)
 {
-    static sid_pal_ble_adapter_interface_t ble;
     static int64_t next_ms;
     int8_t rssi = 0;
 
-    if (sidewalk_state != SIDEWALK_STATE_READY ||
-        current_link_state != BUTTERFI_USB_LINK_BLE) {
-        butterfi_usb_set_rssi(0);
-        return;
-    }
     if (k_uptime_get() < next_ms) {
         return;
     }
     next_ms = k_uptime_get() + 1000;
 
-    /* get_rssi leaves rssi untouched if the read fails; 127 means unavailable. */
-    if (ble == NULL && sid_pal_ble_adapter_create(&ble) != SID_ERROR_NONE) {
-        return;
+    if (sidewalk_state == SIDEWALK_STATE_READY) {
+        bt_conn_foreach(BT_CONN_TYPE_LE, read_conn_rssi, &rssi);
     }
-    if (ble->get_rssi(&rssi) != SID_ERROR_NONE || rssi > 0) {
-        rssi = 0;
-    }
-    butterfi_usb_set_rssi(rssi);
+    butterfi_usb_set_rssi(rssi > 0 ? 0 : rssi);  /* 127 means unavailable */
 }
 
 /* Re-arm the BLE beacon connection request after a post-connect idle drop.

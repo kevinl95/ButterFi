@@ -126,10 +126,10 @@ test("status signal byte is signed, and optional for older firmware", () => {
 });
 
 test("spot hint: signal while online, advice only after a long time offline", () => {
-    assert.match(spotHint(3, -60, 0), /^Good/);
+    assert.match(spotHint(3, -84, 0), /good enough/);
     assert.match(spotHint(4, -92, 0), /^Weak/);
     assert.equal(spotHint(3, null, 0), "");
-    assert.equal(spotHint(2, null, 59999), "");
-    assert.match(spotHint(2, null, 60000), /another window/);
+    assert.match(spotHint(2, null, 59999), /^Looking/);
+    assert.match(spotHint(2, null, 60000), /another window/i);
     assert.equal(spotHint(6, null, 600000), "");
 });

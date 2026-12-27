@@ -45,18 +45,21 @@ export const linkStateLabels = {
 // Help finding a spot where a neighbor's gateway can be heard. While offline there
 // is no signal to measure, so go by how long it has been: normal reconnects after
 // an idle drop take seconds.
-// shortcut: -85 dBm is an estimate, adjust once dongles report real readings.
-const WEAK_SIGNAL_DBM = -85;
+// shortcut: from one spot (about -84 dBm browsed fine with some pauses), adjust
+// once there are readings from weaker spots.
+const WEAK_SIGNAL_DBM = -88;
 const OFFLINE_HINT_MS = 60000;
 
 export function spotHint(deviceState, rssi, offlineMs) {
-    if (deviceState === 2 && offlineMs >= OFFLINE_HINT_MS) {
-        return "No Sidewalk signal here yet. Try another window, and give each spot about 2 minutes.";
+    if (deviceState === 2) {
+        return offlineMs < OFFLINE_HINT_MS
+            ? "Looking for a Sidewalk signal…"
+            : "No Sidewalk signal here yet. Another window may work better. In a weak spot, connecting can take 10 minutes or more.";
     }
     if ((deviceState === 3 || deviceState === 4) && rssi !== null) {
         return rssi < WEAK_SIGNAL_DBM
             ? "Weak signal. Pages may load slowly; another window may work better."
-            : "Good signal.";
+            : "Signal is good enough to browse.";
     }
     return "";
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "butterfi-console-v19";
+const CACHE_NAME = "butterfi-console-v20";
 const APP_SHELL = [
     "./",
     "./index.html",
