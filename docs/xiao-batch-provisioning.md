@@ -61,6 +61,10 @@ in Chrome or Edge and load the batch file. For each board the page:
    which reboots the board again;
 4. reconnects, confirms the firmware is running, and marks the device done.
 
+Before handing the dongles out, connect each one once near an Echo or Ring with
+Sidewalk turned on and load a page. The page marks a dongle done when its
+firmware runs, not when it has registered with Sidewalk.
+
 Progress is kept in this browser's local storage, keyed by `batch_id`, so
 finish a batch on the same computer and browser. **Reset Batch Progress** on the
 page starts over.

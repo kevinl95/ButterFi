@@ -61,6 +61,9 @@ export function spotHint(deviceState, rssi, offlineMs) {
             ? "Weak signal. Pages may load slowly; another window may work better."
             : "Signal is good enough to browse.";
     }
+    if (deviceState === 6) {
+        return "This dongle isn't signed up with Sidewalk yet. Keep it plugged in close to an Echo or Ring that has Sidewalk turned on; it usually takes under a minute. If this message stays, ask the person who set up the dongle to load its credential again.";
+    }
     return "";
 }
 

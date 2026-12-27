@@ -4,11 +4,21 @@ Description: >
   Receives text queries over Amazon Sidewalk, fetches web pages and converts
   them to plain text, and returns chunked responses sized for Sidewalk's constrained payloads.
 
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "Settings (the defaults work for almost everyone)" }
+        Parameters: [SidewalkDestinationName, ChunkTTLHours]
+      - Label: { default: "Advanced: leave these as they are" }
+        Parameters: [ArtifactBucket, BrotliLayerKey]
+
 Parameters:
   SidewalkDestinationName:
     Type: String
     Default: ButterFiDestination
-    Description: Name for the Sidewalk device destination
+    Description: >-
+      Name of the Sidewalk destination this stack creates. You pick this name
+      again when you add each dongle in AWS.
 
   ChunkTTLHours:
     Type: Number
@@ -1847,10 +1857,10 @@ Outputs:
     Description: >-
       Redeploy from the CLI. The template is over the 51,200-byte direct-upload
       limit, so it's staged in a us-east-1 S3 bucket you own.
-    Value: >
+    Value: !Sub >
       aws cloudformation deploy
       --template-file template.yaml
       --s3-bucket <your-us-east-1-bucket>
-      --stack-name butterfi
-      --capabilities CAPABILITY_NAMED_IAM
+      --stack-name ${AWS::StackName}
+      --capabilities CAPABILITY_IAM
       --region us-east-1

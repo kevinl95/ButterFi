@@ -790,13 +790,13 @@
         <img class="logo-image" src="./logo.png" alt="ButterFi butterfly logo">
       </div>
       <div class="brand-copy">
-        <p class="eyebrow">Butterfly provisioning flow</p>
-        <p class="hero-copy">Stage a ButterFi device, flash the release UF2, then finish the Sidewalk and runtime serial handoff after reboot. The provisioning logic stays the same; the flow is just easier to read.</p>
+        <p class="eyebrow">Dongle setup</p>
+        <p class="hero-copy">Put the ButterFi firmware on a dongle and give it its Sidewalk credential.</p>
       </div>
     </div>
     <aside class="hero-note">
-      <span class="hero-note-label">Flight path</span>
-      <p>Load firmware and optional credentials, wake the UF2 bootloader, write the release image, then reconnect once over Web Serial to write the credential and confirm the firmware is running.</p>
+      <span class="hero-note-label">What happens</span>
+      <p>Choose two files, copy the firmware onto the dongle, then connect to it once so this page can load the credential.</p>
     </aside>
   </div>
 
@@ -809,7 +809,7 @@
   <!-- PANEL 1: Configuration -->
   <div class="panel active" id="panel-config">
     <h1>Configure a ButterFi device</h1>
-    <p class="subtitle">For a single board, load a release UF2 and an optional Sidewalk credential package. For a full classroom set, use a batch package so each device can move through the same flashing flow without losing its per-device identity.</p>
+    <p class="subtitle">For one dongle, choose the firmware and its credential. For a classroom set, choose the batch file instead. To update a dongle that is already set up, choose only the firmware; it keeps its credential.</p>
 
     <div class="field">
       <label>Batch Package <span class="badge">Optional</span></label>
@@ -854,13 +854,13 @@
     <div class="field">
       <label>Release Firmware UF2</label>
       <input type="file" id="firmware-file" accept=".uf2,application/octet-stream">
-      <div class="field-help">Download <a href="https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2">butterfi-xiao-sidewalk.uf2</a> from the latest ButterFi release, then select it here. Leave this empty only when the batch package already embeds it.</div>
+      <div class="field-help">Download <a href="https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2">butterfi-xiao-sidewalk.uf2</a> from the latest ButterFi release, then select it here. If you have downloaded it before, your browser adds a number to the name; pick the newest one. Leave this empty only when the batch file already includes it.</div>
     </div>
 
     <div class="field">
       <label>Sidewalk Credential Package <span class="badge">Optional</span></label>
       <input type="file" id="sidewalk-cred-file" accept=".hex,.bin,.json,text/plain,application/json,application/octet-stream">
-      <div class="field-help">Leave this empty when the selected batch device already includes its Sidewalk manufacturing credential. Otherwise upload either the raw AWS <code>certificate.json</code> file or a <code>.hex</code> or <code>.bin</code> credential asset. When present, the browser writes it to the device's <code>mfg_storage</code> partition over USB after the firmware boots (the UF2 bootloader can't write that partition).</div>
+      <div class="field-help">The device JSON file you downloaded from AWS (<code>certificate.json</code>), or a <code>.hex</code> or <code>.bin</code> file. Every dongle needs its own; never load the same one onto two dongles. Leave this empty when you are only updating the firmware, or when the batch file includes it.</div>
     </div>
 
     <button class="btn" id="btn-config-next" onclick="goToFlash()">
@@ -870,38 +870,38 @@
 
   <!-- PANEL 2: Flash -->
   <div class="panel" id="panel-flash">
-    <h1>Prepare the board for first flight</h1>
-    <p class="subtitle">Wake the XIAO UF2 bootloader, select the removable drive it exposes, and write the release image. After the board restarts, this page connects to it over USB to write its Sidewalk credential and confirm it booted.</p>
+    <h1>Copy the firmware onto the dongle</h1>
+    <p class="subtitle">Put the dongle in update mode, select the drive that appears, and write the firmware. The dongle then restarts, and this page connects to it to finish.</p>
 
     <div class="flash-layout">
       <div class="flash-guide">
         <div class="instruction-box">
-          <div class="instruction-title">Bootloader prep</div>
-          <p><span class="step-num">1</span> Plug your XIAO into USB.</p>
-          <p><span class="step-num">2</span> Double-tap <kbd>RST</kbd> quickly until the board enters UF2 mode and a drive appears.</p>
-          <p><span class="step-num">3</span> Select that drive in the picker, then write the release UF2.</p>
+          <div class="instruction-title">Update mode</div>
+          <p><span class="step-num">1</span> Plug the dongle into USB.</p>
+          <p><span class="step-num">2</span> Double-tap the tiny <kbd>RST</kbd> button quickly. A drive named <code>XIAO-BOOT</code> appears.</p>
+          <p><span class="step-num">3</span> Select that drive, then write the firmware.</p>
         </div>
 
         <div class="instruction-box flash-hint">
-          <div class="instruction-title">Expected handoff</div>
-          <p><span class="step-num">A</span>The bootloader drive appears and the write button unlocks.</p>
-          <p><span class="step-num">B</span>The board may disappear before the browser closes the write stream; this bootloader does that on purpose.</p>
-          <p><span class="step-num">C</span>Once the firmware boots, the runtime serial step appears below to finish the device setup.</p>
+          <div class="instruction-title">What to expect</div>
+          <p><span class="step-num">A</span>Once you select the drive, the write button unlocks.</p>
+          <p><span class="step-num">B</span>The drive disappears by itself when the copy finishes. That is normal.</p>
+          <p><span class="step-num">C</span>A <b>Connect to dongle</b> button appears below for the last step.</p>
         </div>
       </div>
 
       <div class="flash-surface">
         <div class="picker-header">
           <div>
-            <div class="picker-title">UF2 drive picker</div>
-            <div class="picker-copy">Browser security requires a manual drive selection. Choose the XIAO bootloader volume after the board enters UF2 mode.</div>
+            <div class="picker-title">Select the drive</div>
+            <div class="picker-copy">Your browser asks you to pick the drive yourself. Choose <code>XIAO-BOOT</code>.</div>
           </div>
           <span class="badge">Manual select</span>
         </div>
 
         <div class="drive-list" id="drive-list">
           <div class="no-drives" id="no-drives-msg">
-            No UF2 drives selected yet.<br>Double-tap RST on the board, then choose the drive below.
+            No drive selected yet.<br>Double-tap RST on the dongle, then choose the drive below.
           </div>
         </div>
 
@@ -917,7 +917,7 @@
         <div id="progress-section" style="display:none">
           <div class="progress-wrap">
             <div class="progress-label">
-              <span>Writing staged output</span>
+              <span>Copying firmware</span>
               <span id="pct-label">0%</span>
             </div>
             <div class="progress-bar-outer">
@@ -928,14 +928,14 @@
         </div>
 
         <div class="batch-card" id="runtime-config-section" style="display:none">
-          <div class="batch-title">Finish runtime serial handoff</div>
+          <div class="batch-title">Connect to the dongle</div>
           <div class="field-help" id="runtime-config-help">
-            After the UF2 copy finishes and the board reboots, connect to the ButterFi runtime serial port to write the Sidewalk credential (if any) and confirm the firmware booted.
+            When the dongle has restarted, connect to it to load its credential (if you chose one) and check that it is running.
           </div>
           <div class="status-msg" id="runtime-config-msg">Waiting for flash to finish...</div>
           <div class="inline-actions">
             <button class="btn tertiary" type="button" id="btn-runtime-config" onclick="finishRuntimeProvisioning()" disabled>
-              Connect runtime serial
+              Connect to dongle
             </button>
           </div>
         </div>
@@ -944,7 +944,7 @@
 
     <div class="flash-actions">
       <button class="btn" id="btn-flash" onclick="startFlash()" disabled>
-        Write release UF2
+        Write firmware
       </button>
       <button class="btn secondary" onclick="goToConfig()">Back to config</button>
     </div>
@@ -953,11 +953,11 @@
   <!-- PANEL 3: Done -->
   <div class="panel" id="panel-done">
     <div class="success-icon">✓</div>
-    <div class="success-title">Device ready for the field</div>
+    <div class="success-title">Dongle set up</div>
     <p class="success-sub" id="done-msg">
       Your ButterFi device has been configured.
     </p>
-    <button class="btn" onclick="reset()">Stage another device</button>
+    <button class="btn" onclick="reset()">Set up another dongle</button>
     <button class="btn secondary" onclick="downloadLog()">Download flash log</button>
   </div>
 
@@ -1982,8 +1982,8 @@ function showRuntimeProvisioningPrompt(cfg, credentialBytes) {
   pendingRuntimeProvisioning = { cfg, credentialBytes };
   document.getElementById('runtime-config-section').style.display = 'block';
   document.getElementById('runtime-config-help').textContent = credentialBytes
-    ? `Flash complete for "${cfg.device_name}". After the board reboots into ButterFi, connect the runtime serial port to write the Sidewalk credential.`
-    : `Flash complete for "${cfg.device_name}". After the board reboots into ButterFi, connect the runtime serial port to confirm the firmware booted.`;
+    ? `Flash complete for "${cfg.device_name}". When the dongle has restarted, connect to it to load its credential.`
+    : `Flash complete for "${cfg.device_name}". When the dongle has restarted, connect to it to check that it is running.`;
 
   if (!navigator.serial) {
     document.getElementById('btn-runtime-config').disabled = true;
@@ -1992,7 +1992,7 @@ function showRuntimeProvisioningPrompt(cfg, credentialBytes) {
   }
 
   document.getElementById('btn-runtime-config').disabled = false;
-  setRuntimeConfigStatus('Flash complete. Wait for the board to reboot, then click Connect Runtime Serial.', '');
+  setRuntimeConfigStatus('Wait a few seconds for the dongle to restart, then click Connect to dongle.', '');
 }
 
 function formatRuntimeStatusFrame(frame) {
@@ -2224,14 +2224,14 @@ async function finishRuntimeProvisioning() {
   let session = null;
 
   button.disabled = true;
-  setRuntimeConfigStatus('Select the ButterFi runtime serial port…', '');
+  setRuntimeConfigStatus('Choose ButterFi in the list your browser shows…', '');
 
   try {
     session = await openRuntimeSerialSession();
     const portInfo = formatRuntimePortInfo(session.port);
     log(`Runtime serial connected: ${portInfo}`);
 
-    setRuntimeConfigStatus(`Connected to ${portInfo}. Waiting for ButterFi runtime status…`, '');
+    setRuntimeConfigStatus(`Connected to ${portInfo}. Waiting for the dongle to answer…`, '');
     await writeRuntimeFrame(session, USB.frameHostStatusRequest, 0);
     await waitForRuntimeFrame(session, frame => frame.frameType === USB.frameDeviceStatus, 8000);
 
@@ -2252,7 +2252,7 @@ async function finishRuntimeProvisioning() {
       });
       log('Reconnected to runtime serial port after credential-write reboot');
 
-      setRuntimeConfigStatus('Reconnected. Waiting for ButterFi runtime status…', '');
+      setRuntimeConfigStatus('Reconnected. Waiting for the dongle to answer…', '');
       await writeRuntimeFrame(session, USB.frameHostStatusRequest, 0);
       await waitForRuntimeFrame(session, frame => frame.frameType === USB.frameDeviceStatus, 8000);
     }
@@ -2273,7 +2273,7 @@ async function finishRuntimeProvisioning() {
     hideRuntimeProvisioningPrompt();
     setTimeout(goToDone, 400);
   } catch (error) {
-    setRuntimeConfigStatus('Runtime serial step failed: ' + error.message, 'err');
+    setRuntimeConfigStatus('Could not finish: ' + error.message, 'err');
     log('ERROR: runtime serial step failed: ' + error.message);
     button.disabled = false;
   } finally {
@@ -2312,7 +2312,7 @@ async function startFlash({ copied = false } = {}) {
       throw new Error('Select a release UF2 before flashing');
     }
 
-    setStatus('Preparing release UF2…', '');
+    setStatus('Preparing firmware…', '');
     setProgress(10);
     const uf2Bytes = await readAssetBytes(firmwareSource);
     let credentialBytes = null;
@@ -2328,7 +2328,7 @@ async function startFlash({ copied = false } = {}) {
       if (copied) {
         log('UF2 copied to the drive by hand');
       } else {
-        setStatus('Writing provisioned UF2…', '');
+        setStatus('Copying firmware…', '');
         await writeFileToDirectory(selectedDir, firmwareSource.name, uf2Bytes, 'application/octet-stream');
         log(`UF2 written to drive as ${firmwareSource.name}`);
       }
@@ -2346,7 +2346,7 @@ async function startFlash({ copied = false } = {}) {
 
     setStatus('Verifying…', '');
     await sleep(400);
-    setStatus('Flash complete. Finish the runtime serial handoff below.', 'ok');
+    setStatus('Flash complete. Connect to the dongle below to finish.', 'ok');
     log('UF2 write complete; waiting for runtime serial provisioning');
     showRuntimeProvisioningPrompt(cfg, credentialBytes);
   } catch (error) {
@@ -2367,8 +2367,8 @@ function goToDone() {
   let message = `"${result.cfg.device_name}" is flashed and running ButterFi.`;
 
   message += result.credentialWritten
-    ? ' The Sidewalk credential was written to mfg_storage over the runtime serial protocol.'
-    : ' Base firmware was flashed without a Sidewalk credential package.';
+    ? ' Its credential is loaded. Before it goes home with anyone, plug it in near an Echo or Ring with Sidewalk turned on and load a page in the student browser: that first connection signs it up with Sidewalk.'
+    : ' No credential was chosen, so it keeps the one it had. A new dongle will not connect until you load one.';
 
   if (result.batchResult?.nextDeviceId) {
     message += ` Next up: ${result.batchResult.nextDeviceId}.`;

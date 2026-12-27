@@ -9,8 +9,8 @@ instead of repeating steps 2-4 by hand.
 [![Launch Stack](https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png)](https://console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create/review?templateURL=https%3A%2F%2Fbutterfi-deploy-us-east-1.s3.us-east-1.amazonaws.com%2Fbutterfi.yaml&stackName=butterfi)
 
 The button opens CloudFormation in your account (pinned to us-east-1, the only
-Sidewalk region) with the current release's template. Tick the IAM
-acknowledgment and create the stack. The stack creates the Sidewalk
+Sidewalk region) with the current release's template. Leave the
+parameters as they are, tick the IAM acknowledgment, and create the stack. The stack creates the Sidewalk
 destination, Lambdas, queue, tables, logs and alarms. It does not create device
 credentials.
 
@@ -29,33 +29,59 @@ aws cloudformation deploy \
   --region us-east-1
 ```
 
-## 2. Create the Sidewalk device
+## 2. Add the dongle in AWS
 
-In AWS IoT Wireless (us-east-1):
+Open [Sidewalk in AWS IoT Core](https://us-east-1.console.aws.amazon.com/iot/home?region=us-east-1#/wireless/sidewalk/profiles)
+(us-east-1).
 
-1. Create a Sidewalk device profile, if you don't have one.
-2. Create a Sidewalk wireless device with that profile and the stack's
-   `SidewalkDestinationName` output (default `ButterFiDestination`).
-3. Download the device's combined `certificate.json`.
+1. **Once per school:** create a Sidewalk device profile. Every dongle shares
+   it, so give it a general name such as `butterfi`.
+2. **For each dongle:** go to Devices, open the **Sidewalk** tab, and choose
+   **Provision device**.
+   - Name: one per dongle, such as `butterfi-01`. Don't use students' names.
+   - Profile: the one from step 1.
+   - Destination: `ButterFiDestination` (or the name you gave the stack).
+   - Choose **Next**, skip the optional AWS IoT thing, and create the device.
+3. Open the new device and choose **Download device JSON file**. It is always
+   called `certificate.json`, so rename it after the dongle, such as
+   `butterfi-01.json`. It holds the dongle's private keys: don't email or share
+   it, and never load it onto two dongles.
 
-## 3. Flash the dongle
+## 3. Set up the dongle
 
 1. Download the [release firmware](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2).
 2. Open the [provisioning page](https://kevinl95.github.io/ButterFi/provision.html)
-   in Chrome or Edge. Select the UF2 and the `certificate.json`.
-3. Double-tap the board's reset button so its `XIAO-BOOT` drive appears, select
-   that drive, and write the firmware. The board may vanish before the write
-   finishes; that is normal for this bootloader.
-4. When the board reboots, click **Connect runtime serial**. The page writes the
-   credential over USB (the bootloader can't write that flash area), waits for
-   the reboot, and confirms the firmware is running.
+   in Chrome or Edge. Select the firmware and the dongle's JSON file.
+3. Double-tap the dongle's reset button so its `XIAO-BOOT` drive appears, select
+   that drive, and write the firmware. The drive disappears when it's done. If
+   the browser can't open the drive, copy the firmware file onto it yourself and
+   click **I copied it myself**.
+4. When the dongle restarts, click **Connect to dongle**. The page loads the
+   credential, waits for another restart, and checks that the dongle is running.
 
 ## 4. First connection
 
-Put the dongle near a Sidewalk gateway (any Echo or Ring with Sidewalk turned
-on, yours or a neighbor's). The first registration takes about half a minute.
-Then open the [student browser](https://kevinl95.github.io/ButterFi/browse.html)
-and load a page.
+Do this for every dongle before it goes home with anyone. Plug it in close to an
+Echo or Ring that has Sidewalk turned on, open the
+[student browser](https://kevinl95.github.io/ButterFi/browse.html), and connect.
+It says "Sidewalk not registered" at first, usually for under a minute. When it
+says "Sidewalk ready", load a page.
+
+## Update or reuse a dongle
+
+- **New firmware:** repeat step 3 with only the firmware selected. The dongle
+  keeps its credential and registration.
+- **New credential:** repeat step 3 with both files. The dongle drops its old
+  registration, so repeat step 4 too. This needs firmware v1.0.2 or later.
+
+## Uninstall
+
+1. In AWS IoT Core, delete each dongle's Sidewalk device, then the device
+   profile. The stack can't remove its destination while devices still use it.
+2. In CloudFormation (us-east-1), delete the stack.
+3. In CloudWatch, delete the log group whose name contains
+   `DestinationManagerLambda`. That function runs during the deletion, so its log
+   stays behind.
 
 ## Only have CLI exports?
 

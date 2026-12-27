@@ -68,7 +68,8 @@ on a USB extension cable, not in a lap).
 [![Launch Stack](https://s3.amazonaws.com/cloudformation-examples/cloudformation-launch-stack.png)](https://console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create/review?templateURL=https%3A%2F%2Fbutterfi-deploy-us-east-1.s3.us-east-1.amazonaws.com%2Fbutterfi.yaml&stackName=butterfi)
 
 This opens CloudFormation in your own AWS account with the current release's
-template. Tick the IAM acknowledgment and create the stack. It must stay in
+template. Leave the parameters as they are, tick the IAM acknowledgment, and
+create the stack. It must stay in
 **us-east-1**, the only region where Sidewalk works. The CLI route is in
 [docs/self-hosted-owner-setup.md](docs/self-hosted-owner-setup.md).
 
@@ -80,7 +81,9 @@ template. Tick the IAM acknowledgment and create the stack. It must stay in
 ### 2. Devices
 
 Each dongle needs its own Sidewalk identity, which a stack can't create for
-you. Create a Sidewalk device profile in AWS IoT Wireless, then either:
+you. Create one Sidewalk device profile for the whole school in
+[AWS IoT Core](https://us-east-1.console.aws.amazon.com/iot/home?region=us-east-1#/wireless/sidewalk/profiles),
+then either:
 
 - **one device:** follow [docs/self-hosted-owner-setup.md](docs/self-hosted-owner-setup.md), or
 - **a classroom:** run [scripts/bulk-provision-aws.py](scripts/bulk-provision-aws.py)
@@ -89,7 +92,11 @@ you. Create a Sidewalk device profile in AWS IoT Wireless, then either:
 Then flash each dongle with the
 [release firmware](https://github.com/kevinl95/ButterFi/releases/latest/download/butterfi-xiao-sidewalk.uf2)
 and its credential using the
-[provisioning page](https://kevinl95.github.io/ButterFi/provision.html).
+[provisioning page](https://kevinl95.github.io/ButterFi/provision.html), and
+connect it once near an Echo or Ring before it goes home with anyone.
+
+To remove ButterFi from an AWS account, see
+[Uninstall](docs/self-hosted-owner-setup.md#uninstall).
 
 ## Browser tools
 

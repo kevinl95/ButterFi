@@ -131,5 +131,5 @@ test("spot hint: signal while online, advice only after a long time offline", ()
     assert.equal(spotHint(3, null, 0), "");
     assert.match(spotHint(2, null, 59999), /^Looking/);
     assert.match(spotHint(2, null, 60000), /another window/i);
-    assert.equal(spotHint(6, null, 600000), "");
+    assert.match(spotHint(6, null, 0), /isn't signed up/);
 });
