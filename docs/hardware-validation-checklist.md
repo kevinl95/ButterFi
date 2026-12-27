@@ -95,8 +95,9 @@ These cost days to find. The settings themselves are explained in comments in
 
 - **Test crypto changes on a fresh board.** The Sidewalk keys are imported into
   secure storage once, on a board's first boot with a credential. A change that
-  breaks the import (missing SHA-512, an mbedTLS heap below 1024) won't show on
-  a board that has already imported its keys.
+  breaks the import (missing SHA-512, an mbedTLS heap below 1024) or the first
+  registration (`MBEDTLS_PSA_STATIC_KEY_SLOTS` off) won't show on a board that
+  has already registered.
 - **The UF2 bootloader can't write `mfg_storage`.** It ignores blocks outside
   the app area, which is why the credential goes over USB after boot.
 - **Sidewalk write-protects `mfg_storage` once it starts.** Erasing it after

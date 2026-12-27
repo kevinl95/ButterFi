@@ -68,6 +68,7 @@ require() {
 require "CONFIG_SIDEWALK=y"
 require "CONFIG_PSA_WANT_ALG_SHA_512=y"
 require "CONFIG_MBEDTLS_HEAP_SIZE=1024"
+require "CONFIG_MBEDTLS_PSA_STATIC_KEY_SLOTS=y"
 require "CONFIG_BT_RPA_SHARING=y"
 require "# CONFIG_BT_LOG_SNIFFER_INFO is not set"
 require "# CONFIG_BUTTERFI_LOG_CDC is not set"

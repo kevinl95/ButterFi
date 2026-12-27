@@ -27,7 +27,7 @@ if(BUTTERFI_INCLUDE_SIDEWALK)
 endif()
 
 find_package(Zephyr REQUIRED HINTS $ENV{BUTTERFI_ZEPHYR_BASE_HINT} $ENV{ZEPHYR_BASE})
-project(butterfi VERSION 1.0.0)
+project(butterfi VERSION 1.0.1)
 
 if(BUTTERFI_DISABLE_SIDEWALK_ASSERTS)
     zephyr_compile_definitions(SID_PAL_ASSERT_DISABLED)
