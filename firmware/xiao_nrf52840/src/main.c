@@ -39,6 +39,7 @@
 #include <sid_api.h>
 #include <sid_error.h>
 #include <sid_pal_common_ifc.h>
+#include <sid_pal_ble_adapter_ifc.h>
 #include <app_ble_config.h>
 #include <sid_ble_config_ifc.h>
 #endif
@@ -185,13 +186,14 @@ static struct sid_handle *sid_handle   = NULL;
  * time trying. At the edge of a neighbor gateway's range the first join (which
  * includes time sync) can take longer than 30 s, and the reboot threw away the
  * progress: a dongle that stayed reachable for a day once joined could not get
- * through a cold boot. ButterFi is USB-powered, so the radio can keep trying. */
+ * through a cold boot. 600 s was still marginal: one weak-signal join took 599 s.
+ * ButterFi is USB-powered, so the radio can keep trying. */
 static bool was_ready_once;
 static volatile bool reconnect_request_pending;
 static int64_t next_reconnect_arm_ms;
 #define BUTTERFI_RECONNECT_REARM_INTERVAL_MS 15000
 /* How long the auto-connect policy keeps trying on the initial connect. */
-#define BUTTERFI_CONNECT_ATTEMPT_S 600
+#define BUTTERFI_CONNECT_ATTEMPT_S 1800
 /* Reboot to retry from a fresh sid_start once that window has run out. */
 #define BUTTERFI_INITIAL_CONNECT_REBOOT_MS ((BUTTERFI_CONNECT_ATTEMPT_S + 30) * 1000LL)
 /* How long the BLE link to the gateway stays up with no Sidewalk traffic. The
@@ -966,6 +968,34 @@ static int sidewalk_init(void)
     return 0;
 }
 
+/* Sample the gateway's signal once a second, for the status frame. Runs on the
+ * main thread: the HCI read blocks, and the USB thread's stack is too small. */
+static void sample_link_rssi(void)
+{
+    static sid_pal_ble_adapter_interface_t ble;
+    static int64_t next_ms;
+    int8_t rssi = 0;
+
+    if (sidewalk_state != SIDEWALK_STATE_READY ||
+        current_link_state != BUTTERFI_USB_LINK_BLE) {
+        butterfi_usb_set_rssi(0);
+        return;
+    }
+    if (k_uptime_get() < next_ms) {
+        return;
+    }
+    next_ms = k_uptime_get() + 1000;
+
+    /* get_rssi leaves rssi untouched if the read fails; 127 means unavailable. */
+    if (ble == NULL && sid_pal_ble_adapter_create(&ble) != SID_ERROR_NONE) {
+        return;
+    }
+    if (ble->get_rssi(&rssi) != SID_ERROR_NONE || rssi > 0) {
+        rssi = 0;
+    }
+    butterfi_usb_set_rssi(rssi);
+}
+
 /* Re-arm the BLE beacon connection request after a post-connect idle drop.
  * Called from the main loop (never a Sidewalk callback). Gated on
  * was_ready_once: the request needs a prior time-sync, so before the first
@@ -1288,6 +1318,7 @@ int main(void)
             }
         }
 
+        sample_link_rssi();
         maybe_rearm_connection_request();
         maybe_reboot_if_initial_connect_stuck();
     }

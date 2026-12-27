@@ -27,6 +27,7 @@ static struct {
     uint8_t device_state;
     uint8_t link_state;
     uint8_t active_request_id;
+    int8_t rssi;
 } cached_status = {
     .device_state = BUTTERFI_USB_DEVICE_STATE_IDLE,
     .link_state = BUTTERFI_USB_LINK_UNKNOWN,
@@ -232,12 +233,20 @@ void butterfi_usb_update_status(uint8_t device_state,
     (void)butterfi_usb_send_status();
 }
 
+void butterfi_usb_set_rssi(int8_t rssi)
+{
+    cached_status.rssi = rssi;
+}
+
 int butterfi_usb_send_status(void)
 {
-    uint8_t payload[3] = {
+    bool online = cached_status.device_state == BUTTERFI_USB_DEVICE_STATE_SIDEWALK_READY ||
+                  cached_status.device_state == BUTTERFI_USB_DEVICE_STATE_BUSY;
+    uint8_t payload[4] = {
         cached_status.device_state,
         cached_status.link_state,
         cached_status.active_request_id,
+        online ? (uint8_t)cached_status.rssi : 0,
     };
 
     return send_frame(BUTTERFI_USB_FRAME_DEVICE_STATUS, 0, payload, sizeof(payload), 0);

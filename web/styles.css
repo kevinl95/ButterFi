@@ -542,7 +542,8 @@ textarea:focus {
     }
     .hero,
     .address-row,
-    .browse-status-row {
+    .browse-status-row,
+    #spot-hint {
         display: none !important;
     }
     .page-shell,

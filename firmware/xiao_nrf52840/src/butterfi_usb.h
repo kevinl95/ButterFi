@@ -69,6 +69,8 @@ struct butterfi_usb_diag_counters {
 int  butterfi_usb_init(butterfi_usb_host_frame_handler_t handler, void *context);
 void butterfi_usb_poll(void);
 void butterfi_usb_get_diag_counters(struct butterfi_usb_diag_counters *diag);
+/* Gateway signal in dBm for the next status frames; 0 = no reading. */
+void butterfi_usb_set_rssi(int8_t rssi);
 void butterfi_usb_update_status(uint8_t device_state,
 								uint8_t link_state,
 								uint8_t active_request_id);

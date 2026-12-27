@@ -148,6 +148,7 @@ frame to confirm the board came back up.
 | 0 | Device state | `0=idle`, `1=serial-ready`, `2=sidewalk-starting`, `3=sidewalk-ready`, `4=busy`, `5=error`, `6=sidewalk-not-registered` |
 | 1 | Link state | `0=unknown`, `1=ble`, `2=fsk`, `3=lora` |
 | 2 | Active request ID | `0` if none |
+| 3 | Signal (RSSI) | Signed dBm from the connected BLE gateway, `0` if no reading. Older firmware sends only bytes 0–2 |
 
 `4=busy` is reported only while Sidewalk is up. If the link drops with a
 request in flight, the state reads `2=sidewalk-starting` and byte 2 still

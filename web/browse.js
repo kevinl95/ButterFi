@@ -1,4 +1,4 @@
-import { ButterfiDevice, deviceStateLabels } from "./protocol.js";
+import { ButterfiDevice, deviceStateLabels, spotHint } from "./protocol.js";
 import { renderButterfiMarkup } from "./butterfi-markup.js";
 import { BrotliDecode } from "./vendor/brotli-decode.js";
 
@@ -11,6 +11,7 @@ const elements = {
     connectionBadge: document.querySelector("#connection-badge"),
     deviceStatePill: document.querySelector("#device-state-pill"),
     browseProgress: document.querySelector("#browse-progress"),
+    spotHint: document.querySelector("#spot-hint"),
     browseBar: document.querySelector("#browse-bar"),
     browseBarFill: document.querySelector("#browse-bar-fill"),
     backButton: document.querySelector("#back-button"),
@@ -62,6 +63,32 @@ function setPill(element, text, tone) {
 function deviceOnline() {
     const { deviceState } = device.deviceStatus;
     return device.connected && (deviceState === 3 || deviceState === 4);
+}
+
+// When the dongle was last seen on Sidewalk (or plugged in), and its smoothed
+// signal: single readings jump around too much to label.
+const spot = { offlineSince: 0, rssi: null };
+
+function resetSpot() {
+    spot.offlineSince = Date.now();
+    spot.rssi = null;
+    elements.spotHint.textContent = "";
+}
+
+function updateSpot({ deviceState, rssi }) {
+    if (!deviceOnline()) {
+        spot.rssi = null;
+    } else {
+        spot.offlineSince = Date.now();
+        if (rssi !== null) {
+            spot.rssi = spot.rssi === null ? rssi : spot.rssi * 0.8 + rssi * 0.2;
+        }
+    }
+    const hint = spotHint(deviceState, spot.rssi, Date.now() - spot.offlineSince);
+    // Only on change, so screen readers don't repeat it every second.
+    if (elements.spotHint.textContent !== hint) {
+        elements.spotHint.textContent = hint;
+    }
 }
 
 function receivedCount(transfer) {
@@ -313,6 +340,7 @@ device.addEventListener("connection-change", (event) => {
     // A partly received page is kept through disconnects; the pull driver
     // resumes it once the dongle is back on Sidewalk.
     const partial = hasPartialPage();
+    resetSpot();
 
     if (event.detail.connected) {
         setPill(elements.connectionBadge, "Connected", "good");
@@ -369,6 +397,7 @@ device.addEventListener("status", (event) => {
     const label = deviceStateLabels[deviceState] ?? `State ${deviceState}`;
     const tone = deviceState === 3 ? "good" : deviceState === 5 ? "danger" : "warn";
     setPill(elements.deviceStatePill, label, tone);
+    updateSpot(event.detail);
 
     // Fire a query that was held while the device (re)connected to Sidewalk.
     // nav.transfer, not device.transfer: a stray chunk for an abandoned request

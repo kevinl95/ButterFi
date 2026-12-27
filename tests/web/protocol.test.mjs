@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { USB, SIDEWALK, ButterfiFrameParser, ButterfiDevice, encodeFrame } from "../../web/protocol.js";
+import { USB, SIDEWALK, ButterfiFrameParser, ButterfiDevice, encodeFrame, spotHint } from "../../web/protocol.js";
 
 const bytes = (s) => new TextEncoder().encode(s);
 
@@ -112,4 +112,24 @@ test("resend asks from the first missing chunk", async () => {
     assert.equal(frame.frameType, USB.frameHostResendRequest);
     assert.equal(frame.requestId, 6);
     assert.deepEqual([...frame.payload], [2]);
+});
+
+test("status signal byte is signed, and optional for older firmware", () => {
+    const device = new ButterfiDevice();
+    const status = (...payload) => {
+        device._handleFrame({ frameType: USB.frameDeviceStatus, requestId: 0, flags: 0, payload: Uint8Array.from(payload) });
+        return device.deviceStatus.rssi;
+    };
+    assert.equal(status(3, 1, 0, 0xa5), -91);
+    assert.equal(status(3, 1, 0, 0), null);
+    assert.equal(status(3, 1, 0), null);
+});
+
+test("spot hint: signal while online, advice only after a long time offline", () => {
+    assert.match(spotHint(3, -60, 0), /^Good/);
+    assert.match(spotHint(4, -92, 0), /^Weak/);
+    assert.equal(spotHint(3, null, 0), "");
+    assert.equal(spotHint(2, null, 59999), "");
+    assert.match(spotHint(2, null, 60000), /another window/);
+    assert.equal(spotHint(6, null, 600000), "");
 });

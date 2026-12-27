@@ -42,6 +42,25 @@ export const linkStateLabels = {
     3: "LoRa",
 };
 
+// Help finding a spot where a neighbor's gateway can be heard. While offline there
+// is no signal to measure, so go by how long it has been: normal reconnects after
+// an idle drop take seconds.
+// shortcut: -85 dBm is an estimate, adjust once dongles report real readings.
+const WEAK_SIGNAL_DBM = -85;
+const OFFLINE_HINT_MS = 60000;
+
+export function spotHint(deviceState, rssi, offlineMs) {
+    if (deviceState === 2 && offlineMs >= OFFLINE_HINT_MS) {
+        return "No Sidewalk signal here yet. Try another window, and give each spot about 2 minutes.";
+    }
+    if ((deviceState === 3 || deviceState === 4) && rssi !== null) {
+        return rssi < WEAK_SIGNAL_DBM
+            ? "Weak signal. Pages may load slowly; another window may work better."
+            : "Good signal.";
+    }
+    return "";
+}
+
 export const errorCodeLabels = {
     0x01: "Invalid host frame",
     0x02: "Device busy",
@@ -170,7 +189,7 @@ export class ButterfiDevice extends EventTarget {
         this.reconnecting = false;
         this.requestCounter = 1;
         this.transfer = null;
-        this.deviceStatus = { deviceState: 0, linkState: 0, activeRequest: 0 };
+        this.deviceStatus = { deviceState: 0, linkState: 0, activeRequest: 0, rssi: null };
         this._closing = false;
         this._reconnectRetries = 12;
         this._reconnectDelayMs = 1000;
@@ -377,7 +396,7 @@ export class ButterfiDevice extends EventTarget {
 
         this.port = null;
         this.reconnecting = false;
-        this.deviceStatus = { deviceState: 0, linkState: 0, activeRequest: 0 };
+        this.deviceStatus = { deviceState: 0, linkState: 0, activeRequest: 0, rssi: null };
         this.transfer = null;
         this.dispatchEvent(new CustomEvent("connection-change", {
             detail: { connected: false, reconnecting: false },
@@ -445,7 +464,7 @@ export class ButterfiDevice extends EventTarget {
         this.reconnectPromise = null;
         this.connected = false;
         this.reconnecting = false;
-        this.deviceStatus = { deviceState: 0, linkState: 0, activeRequest: 0 };
+        this.deviceStatus = { deviceState: 0, linkState: 0, activeRequest: 0, rssi: null };
         this.transfer = null;
         this.dispatchEvent(new CustomEvent("connection-change", {
             detail: { connected: false, reconnecting: false },
@@ -575,11 +594,14 @@ export class ButterfiDevice extends EventTarget {
             deviceState: payload[0],
             linkState: payload[1],
             activeRequest: payload[2],
+            // Gateway signal in dBm (signed); 0 or absent means no reading.
+            rssi: payload[3] ? (payload[3] << 24) >> 24 : null,
         };
         this.dispatchEvent(new CustomEvent("status", { detail: this.deviceStatus }));
         this._log(
             "device",
             `Status: ${deviceStateLabels[payload[0]] ?? payload[0]}, ${linkStateLabels[payload[1]] ?? payload[1]}, request ${payload[2] || "none"}`
+                + (this.deviceStatus.rssi === null ? "" : `, signal ${this.deviceStatus.rssi} dBm`)
         );
     }
 

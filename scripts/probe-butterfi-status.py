@@ -193,13 +193,15 @@ def describe_frame(index: int, offset: int, frame: bytes) -> str:
     if expected_checksum != actual_checksum:
         return summary + f" INVALID(expected=0x{expected_checksum:02x})"
 
-    if frame_type == 0x81 and len(payload) == 3:
-        state, link, active_request = payload
+    if frame_type == 0x81 and len(payload) >= 3:
+        state, link, active_request = payload[:3]
+        rssi = int.from_bytes(payload[3:4], "little", signed=True)
         return (
             summary
             + f" state={state}({DEVICE_STATE_LABELS.get(state, 'unknown')})"
             + f" link={link}({LINK_STATE_LABELS.get(link, 'unknown')})"
             + f" active_request={active_request}"
+            + (f" rssi={rssi}dBm" if rssi else "")
         )
 
     if frame_type == 0x85 and payload:
