@@ -905,6 +905,15 @@
           </div>
         </div>
 
+        <!-- Chrome on Linux refuses folders under /run, where Fedora, Arch and
+             Flatpak browsers put USB drives, so the picker can't be the only way. -->
+        <div class="field-help">
+          Browser says it can't open the drive? In your file manager, copy the UF2 file you downloaded onto the <code>XIAO-BOOT</code> drive. When the drive disappears, click the button below.
+        </div>
+        <button class="btn secondary" type="button" id="btn-copied" onclick="startFlash({ copied: true })">
+          I copied it myself
+        </button>
+
         <div id="progress-section" style="display:none">
           <div class="progress-wrap">
             <div class="progress-label">
@@ -2275,7 +2284,8 @@ async function finishRuntimeProvisioning() {
 }
 
 // ─── Flashing ────────────────────────────────────────────────────────────────
-async function startFlash() {
+// copied: the owner put the UF2 on the drive by hand, so only the credential is left.
+async function startFlash({ copied = false } = {}) {
   const cfg = buildConfig();
   const firmwareSource = getSelectedFirmwareSource();
   const credentialSource = getSelectedCredentialSource();
@@ -2314,10 +2324,14 @@ async function startFlash() {
       log(`Sidewalk credential resolved (${credentialBytes.length} bytes); will be written to mfg_storage over runtime serial after reboot`);
     }
 
-    setStatus('Writing provisioned UF2…', '');
     try {
-      await writeFileToDirectory(selectedDir, firmwareSource.name, uf2Bytes, 'application/octet-stream');
-      log(`UF2 written to drive as ${firmwareSource.name}`);
+      if (copied) {
+        log('UF2 copied to the drive by hand');
+      } else {
+        setStatus('Writing provisioned UF2…', '');
+        await writeFileToDirectory(selectedDir, firmwareSource.name, uf2Bytes, 'application/octet-stream');
+        log(`UF2 written to drive as ${firmwareSource.name}`);
+      }
     } catch (error) {
       // This UF2 bootloader flashes and reboots as soon as it recognizes a
       // complete valid image - it does not wait for the write stream to
@@ -2338,7 +2352,7 @@ async function startFlash() {
   } catch (error) {
     setStatus('Write failed: ' + error.message, 'err');
     log('ERROR: ' + error.message);
-    document.getElementById('btn-flash').disabled = false;
+    document.getElementById('btn-flash').disabled = !selectedDir;
   }
 }
 
