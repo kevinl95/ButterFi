@@ -261,6 +261,38 @@ static int write_mfg_storage(const uint8_t *data, size_t len)
     return rc;
 }
 
+/* Sidewalk's registration, session keys and PSA key store. */
+static int wipe_settings_storage(void)
+{
+    const struct flash_area *fa;
+    int rc = flash_area_open(PM_SETTINGS_STORAGE_ID, &fa);
+
+    if (rc == 0) {
+        rc = flash_area_erase(fa, 0, fa->fa_size);
+        flash_area_close(fa);
+    }
+    return rc;
+}
+
+/* Is mfg_storage already holding this credential's device? Compares the Sidewalk
+ * serial number (SMSN), the first TLV after the 8-byte header. Searches for it
+ * because Sidewalk rewrites the partition when it imports the keys. */
+static bool same_sidewalk_device(const uint8_t *cred, size_t len)
+{
+    static const uint8_t smsn_tag[] = { 0x00, 0x04, 0x00, 0x20 };
+    const uint8_t *mfg = (const uint8_t *)PM_MFG_STORAGE_ADDRESS;
+
+    if (len < 44 || memcmp(&cred[8], smsn_tag, sizeof(smsn_tag)) != 0) {
+        return false;
+    }
+    for (size_t off = 0; off + 32 <= PM_MFG_STORAGE_SIZE; off++) {
+        if (memcmp(&mfg[off], &cred[12], 32) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Copy a credential parked by the USB mfg write into mfg_storage. Must run
  * before sidewalk_init(): Sidewalk write-protects mfg_storage (fprotect) until
  * the next reset, and erasing it after that faults the CPU. The parked copy is
@@ -276,7 +308,13 @@ static void apply_pending_mfg(void)
         return;
     }
 
-    rc = write_mfg_storage(mfg_write_buffer, len);
+    /* A different device must register from scratch: with the old registration
+     * left in place, the dongle never comes online as the new one. Wipe before
+     * the write, so an interrupted run wipes again. */
+    rc = same_sidewalk_device(mfg_write_buffer, len) ? 0 : wipe_settings_storage();
+    if (rc == 0) {
+        rc = write_mfg_storage(mfg_write_buffer, len);
+    }
     mfg_apply_result = (rc == 0) ? (int)len : rc;
     if (rc != 0) {
         LOG_ERR("Credential write to mfg_storage failed (%d); retrying next boot", rc);
@@ -1275,15 +1313,8 @@ int main(void)
             if (butterfi_config_set_maint_gen(BUTTERFI_SETTINGS_MAINT_GEN) == 0 &&
                 butterfi_config_get_maint_gen(&check) == 0 &&
                 check == BUTTERFI_SETTINGS_MAINT_GEN) {
-                const struct flash_area *fa;
-
-                if (flash_area_open(PM_SETTINGS_STORAGE_ID, &fa) == 0) {
-                    int erase_ret = flash_area_erase(fa, 0, fa->fa_size);
-
-                    flash_area_close(fa);
-                    LOG_WRN("Wiped stale settings_storage (gen %u->%u): %d",
-                            maint_gen, BUTTERFI_SETTINGS_MAINT_GEN, erase_ret);
-                }
+                LOG_WRN("Wiped stale settings_storage (gen %u->%u): %d",
+                        maint_gen, BUTTERFI_SETTINGS_MAINT_GEN, wipe_settings_storage());
             } else {
                 LOG_ERR("Skipping settings_storage wipe: cannot persist marker");
             }
