@@ -61,6 +61,12 @@ While the dongle is plugged in, keep it at least 20 cm (8 in) away from people,
 for example on the desk or on a USB extension cable. Don't use it in a lap. The
 FCC grant requires you to pass this on to whoever uses the dongle.
 
+To print a case, use the
+[bottom](enclosure/butterfi_enclosure_bottom.stl) and
+[lid](enclosure/butterfi_enclosure_lid.stl). Both print flat without supports,
+and two M2 self-tapping screws hold them together. To change the size or fit,
+edit [butterfi_enclosure.scad](enclosure/butterfi_enclosure.scad) in OpenSCAD.
+
 ## Deploy
 
 ### 1. Create the AWS stack

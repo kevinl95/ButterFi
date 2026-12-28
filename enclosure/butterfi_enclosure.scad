@@ -42,7 +42,7 @@ tether_corner = [-1, 1];  // which corner: [x sign, y sign]  (-X, +Y here)
 lip         = true;   // tongue-and-groove around the seam (anti-shear / anti-pry)
 lip_h       = 1.5;    // how far the tongue rises above the seam (mm)
 lip_t       = 0.8;    // tongue thickness, centered in the wall (mm)
-lip_clear   = 0.2;    // clearance per side between tongue and groove (mm)
+lip_clear   = 0.15;   // clearance per side between tongue and groove (mm)
 
 /* [Quality] */
 $fn = 64;
