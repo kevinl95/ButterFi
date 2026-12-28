@@ -17,8 +17,8 @@ skip-check:
   - CKV_AWS_117  # Lambda inside a VPC
   # Small per-school deployment (~30 devices); on-demand concurrency is fine.
   - CKV_AWS_115  # Lambda reserved concurrency limit
-  # The async scrape path already has a dedicated SQS DLQ (ScrapeDeadLetterQueue);
-  # a Lambda-level onFailure DLQ would be redundant for these functions.
+  # A DLQ would keep students' searches at rest after a failure. ScraperErrorAlarm
+  # reports failures instead.
   - CKV_AWS_116  # Lambda function DLQ
   # ChunkTable is an ephemeral cache (per-request rows with a TTL). AWS-managed
   # encryption at rest is sufficient; a customer KMS CMK and point-in-time backup

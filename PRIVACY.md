@@ -1,111 +1,77 @@
-# ButterFi — Privacy & Data Practices
+# ButterFi privacy
 
-This document describes what ButterFi does and does not collect about the
-students who use it, where that data lives, how long it is kept, and who can
-see it. It is written for the school, library, or district that deploys ButterFi
-and for the families of the students who use it.
+This page explains what ButterFi records about the students who use it, where
+that information is kept and for how long, and who can see it. It's written for
+schools and libraries that run ButterFi and for students' families.
 
-ButterFi is **self-hosted**: each school runs its own cloud stack in its own AWS
-account. There is no shared, ButterFi-operated server, and no student data ever
-leaves the school's own account. The practices below describe that stack as it
-ships by default.
+Each school runs ButterFi in its own AWS account. The ButterFi project doesn't
+run a server and receives no student data. Everything below describes ButterFi
+as it's published. A school that changes [template.yaml](template.yaml) or the
+[web pages](web/) should update this page to match.
 
-## Summary
+## What is kept, and for how long
 
-ButterFi is designed so that a student's browsing is seen by as few parties as
-possible:
+| Where | What | How long |
+|-------|------|----------|
+| The student's browser | Pages opened in this session, in memory only | Until the tab is closed or reloaded, or the student presses **New session** |
+| The school's logs (CloudWatch) | Device ID, request number, message type, length of the request, and number of chunks sent | 7 days |
+| The school's page store (DynamoDB) | Text of each page sent to a dongle, stored under its device ID | Expires after 2 hours by default. AWS then deletes it, which can take a few days |
+| The school's request queue (SQS) | The search or address waiting to be fetched, with the device ID | Usually a few seconds, and at most 5 minutes if the fetch fails |
 
-- **Websites the student reads never see the student.** Pages are fetched by the
-  school's own server on the student's behalf, so outside websites see the
-  school's server, not the child's device or location.
-- **The neighbor's Echo/Ring that relays the signal cannot read it.** Traffic
-  over Amazon Sidewalk is encrypted end to end; the neighbor whose gateway
-  carries it only passes along scrambled data.
-- **The browser keeps no lasting record.** The student's history lives only in
-  the browser tab's memory. There are no cookies, no saved history, and no
-  advertising or analytics trackers of any kind. Closing or reloading the tab —
-  or pressing **New session** — erases it.
-- **The school's own cloud keeps as little as possible, for as short as
-  possible** (details below).
+Pages travel over a slow radio link in small pieces, and some get lost. The page
+store keeps the pieces so the dongle can ask for missing ones again.
 
-## What is collected, where it lives, and for how long
+Page text can reveal what a student searched for, because search result pages
+usually repeat the search. ButterFi doesn't save the search anywhere else once
+the page has been fetched, and its own functions never log searches or
+addresses. In one rare case AWS does: if it can't pass a dongle's message to
+ButterFi at all, it saves that message, which can include the search, in an error
+log for 7 days.
 
-| Where | What is stored | Retention |
-|-------|----------------|-----------|
-| **Student's browser (Chromebook)** | Current session's page history, in memory only | Until the tab is reloaded/closed or **New session** is pressed |
-| **School's activity logs (CloudWatch)** | Operational metadata only: device ID, request number, message type, query *length*, chunk counts. **Not** the search terms, URLs, or page content. | 7 days |
-| **School's page store (DynamoDB)** | The text of the page being delivered, in chunks, keyed by device ID. **Not** the search term. | 2 hours (configurable), auto-deleted |
-| **In-transit queue (SQS)** | The pending search/URL, in flight to the fetcher | Deleted the moment the request is processed (seconds) |
-
-A note on the "page store": ButterFi delivers a page in many small pieces over a
-slow radio link, and a device may re-request pieces it missed. The pieces are
-held just long enough for that, then automatically deleted. By default that is 2
-hours; the school can lower it.
-
-## What is deliberately NOT collected
-
-- **No search/URL text in the logs.** The school's activity logs record that a
-  request happened and how big it was, never what was searched for.
-- **No stored history of what each student searched.** The search term is used
-  to fetch the page and then discarded; it is not written to the page store.
-- **No cookies, no localStorage browsing history, no third-party analytics or
-  ad trackers** in the student browser.
-- **No student IP address or identity sent to outside websites.** The school's
-  server fetches on the student's behalf.
+The student browser doesn't use cookies, analytics or ad trackers, and it
+doesn't save browsing history to the Chromebook.
 
 ## Who can see what
 
-- **The school (as the account owner)** can see the operational metadata in its
-  own logs and the page content transiently in its own page store, each keyed by
-  a device ID. Whether a device ID can be tied back to a named student depends
-  entirely on the school's own device records (see below). The school cannot see
-  a student's past search terms, because those are not stored.
-- **The neighbor's gateway and Amazon** relay the traffic but cannot read its
-  contents (encrypted). Amazon's network sees connectivity metadata — which
-  device connected, when, and message sizes — and the fact that a device is
-  registered to the school's account. This is inherent to Amazon Sidewalk and
-  cannot be removed.
-- **Outside websites, DuckDuckGo, and Cloudflare DNS** see requests coming from
-  the school's server, not from an identifiable student. (ButterFi resolves
-  domains through [Cloudflare for Families](https://blog.cloudflare.com/introducing-1-1-1-1-for-families/),
-  1.1.1.3, which filters malware and adult content.)
+**The school** owns the AWS account, so it can read the logs and any page text
+that hasn't been deleted yet. That can show what someone using a particular
+dongle read or searched for recently.
 
-## Linking a device to a student
+**The neighbor** whose Echo or Ring carries the signal can't read it, because
+Sidewalk traffic is encrypted.
 
-Nothing in the data above names a student — it is keyed to a device ID. A device
-ID can be connected to a specific child only through the **provisioning records
-the school itself creates** when it hands out dongles. To keep that link from
-leaking into logs and data:
+**Amazon** runs Sidewalk and AWS. It sees which dongle connected, when, how large
+the messages were, and which AWS account the dongle belongs to. The school's
+ButterFi stack also runs on Amazon's servers.
 
-- **Do not put a student's name in a device's name.** Use neutral labels such as
-  `room204-07` or a random tag.
-- **Keep the device-to-student roster offline** — a sheet the librarian or IT
-  staff holds — rather than inside AWS.
+**Websites and DuckDuckGo** get requests from the school's AWS account. They
+don't get the student's IP address, device or location. DuckDuckGo does receive
+the words of each search.
 
-## Controls a school can adjust
+**Cloudflare** sees the names of the sites being looked up, because ButterFi uses
+[Cloudflare for Families](https://blog.cloudflare.com/introducing-1-1-1-1-for-families/)
+to block malware and adult sites. Those lookups also come from the school's AWS
+account.
 
-- **`ChunkTTLHours`** (CloudFormation parameter, default `2`) — how long page
-  content lingers in the page store before automatic deletion. Lower it to keep
-  content at rest for even less time; raise it only if slow links need a longer
-  window to re-request missing pieces.
-- **Log retention** (`RetentionInDays`, default `7` on every log group) — how
-  long operational metadata is kept.
-- **Content policy** (allowlist / blocklist) — the school can restrict which
-  sites are reachable. This is enforced on the school's server and is a safety
-  control, not personal data. See the README's "Content policy" section.
+## Keeping students' names out of it
 
-## What cannot be avoided
+ButterFi records device IDs, not names. The only link between a dongle and a
+student is the school's own list of who has which one.
 
-- Amazon Sidewalk / AWS IoT Wireless sees device connectivity metadata and the
-  device-to-account registration.
-- Cloudflare's resolver sees the domain names the school's server looks up.
-- As the account owner, a school *could* choose to add its own logging or
-  analytics. ButterFi's defaults minimize collection; they cannot prevent an
-  operator who deliberately sets out to monitor individual students. A school's
-  own acceptable-use and student-privacy policies govern that choice.
+- Don't put a student's name in a device name. Use something like `room204-07`.
+- Keep the list of who has which dongle outside AWS, for example on paper with
+  the librarian or IT staff.
 
----
+## What a school can change
 
-*This document reflects the default behavior of the shipped stack
-([template.yaml](template.yaml)) and web app ([web/](web/)). If a school
-modifies either, it should update this document to match.*
+- **How long page text is kept:** set `ChunkTTLHours` when creating or updating
+  the stack. The default is 2 hours. It has to be long enough for a dongle on a
+  slow connection to finish loading a page.
+- **How long logs are kept:** change `RetentionInDays` in the template. It's 7
+  days for every log that records student activity.
+- **Which sites students can open:** see
+  [Blocking and allowing sites](README.md#blocking-and-allowing-sites).
+
+A school controls its own AWS account, so it could also add logging that ButterFi
+doesn't include. ButterFi can't prevent that. The school's acceptable-use and
+student-privacy policies should cover it.

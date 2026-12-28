@@ -103,15 +103,9 @@ Resources:
     Type: AWS::SQS::Queue
     Properties:
       VisibilityTimeout: 60
-      MessageRetentionPeriod: 3600
-      RedrivePolicy:
-        deadLetterTargetArn: !GetAtt ScrapeDeadLetterQueue.Arn
-        maxReceiveCount: 3
-
-  ScrapeDeadLetterQueue:
-    Type: AWS::SQS::Queue
-    Properties:
-      MessageRetentionPeriod: 86400
+      # Privacy: messages hold the student's search or address. No dead-letter
+      # queue, so a failing one is retried about once a minute, then gone.
+      MessageRetentionPeriod: 300
 
   # ---------------------------------------------------------------
   # IAM - Lambda execution roles
@@ -1792,22 +1786,6 @@ Resources:
   # ---------------------------------------------------------------
   # CloudWatch - Alarms for operational visibility
   # ---------------------------------------------------------------
-  DLQAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: Messages in the dead letter queue indicate scrape failures
-      Namespace: AWS/SQS
-      MetricName: ApproximateNumberOfMessagesVisible
-      Dimensions:
-        - Name: QueueName
-          Value: !GetAtt ScrapeDeadLetterQueue.QueueName
-      Statistic: Sum
-      Period: 300
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-
   ScraperErrorAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -1819,8 +1797,8 @@ Resources:
           Value: !Ref ScraperLambda
       Statistic: Sum
       Period: 300
-      EvaluationPeriods: 2
-      Threshold: 5
+      EvaluationPeriods: 1
+      Threshold: 3
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
 
